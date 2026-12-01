@@ -1,5 +1,11 @@
 # Capture subsystem
 
+**DSP update:** Hann windowing, fixed-point FFT, spectrum power, and peak frequency
+are implemented, with a capture/DDR3/DSP integration top. See [DSP notes](docs/DSP.md)
+for arithmetic choices, verification, and Vivado GUI/batch instructions. Run
+`make test-dsp`, `make synth-dsp`, or `make synth-analyzer`.
+
+
 **December 1 update:** DDR3-backed capture and readback are now implemented as a
 separate native-MIG subsystem. See [DDR3 design and build notes](docs/DDR3.md) for
 what changed, why, interface contracts, Vivado 2022.2 GUI/batch commands, and the

@@ -22,3 +22,13 @@ project-ddr3:
 	vivado -mode batch -source scripts/create_ddr3_project.tcl
 synth-ddr3:
 	vivado -mode batch -source scripts/synth_ddr3.tcl
+
+.PHONY: test-dsp project-dsp synth-dsp synth-analyzer
+test-dsp:
+	$(PYTHON) scripts/test_dsp.py
+project-dsp:
+	vivado -mode batch -source scripts/create_dsp_project.tcl
+synth-dsp:
+	vivado -mode batch -source scripts/synth_dsp.tcl
+synth-analyzer:
+	vivado -mode batch -source scripts/synth_dsp.tcl -tclargs analyzer

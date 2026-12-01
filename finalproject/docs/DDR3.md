@@ -123,8 +123,9 @@ six full 1024-sample roundtrips (three each at SAMPLE_DIV=8 and the production
 SAMPLE_DIV=1000), plus reset/error scenarios on December 1. The production run
 covered about 52 ms of simulated time. RTL lint also passed.
 
-Still needed: generate/validate physical MIG; wire this stream into FFT/windowing
-and a frame-safe pixel cache; fix/verify existing display CDC independently; full
+Update: `analyzer_dsp` now wires this stream into FFT/windowing and peak detection;
+see [DSP notes](DSP.md). Still needed: generate/validate physical MIG and connect
+a frame-safe pixel cache; fix/verify existing display CDC independently; full
 board constraints, synthesis/implementation, timing, and hardware demonstration.
 The existing `frame_buffer_cdc` was found to acknowledge publication immediately
 and overwrite a single pixel buffer during later frames; it is not used by this
