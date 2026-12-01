@@ -177,3 +177,23 @@ Vivado DRC and implementation run is required to confirm the hardware correction
 
 References: [AMD 7-series clocking guide, PLL compensation](https://www.amd.com/content/dam/xilinx/support/documents/user_guides/ug472_7Series_Clocking.pdf),
 [Clocking Wizard input buffers](https://docs.amd.com/r/en-US/pg065-clk-wiz/Configuring-Input-Clocks).
+
+## LED NSTD-1 / UCIO-1 correction
+
+If the four LED ports are reported as DEFAULT/unlocated, their I/O constraints
+were not applied. The original board XDC used a Tcl foreach loop for those four
+assignments; managed XDC supports a restricted command set, not general Tcl
+control flow. The file now uses four explicit `set_property` commands, matching
+the Urbana master XDC: LED0..3 = C13, C14, D14, D15, all LVCMOS33.
+The CDC collection-validation conditional was also moved out of managed XDC into
+`scripts/check_board_constraints.tcl`.
+
+The scripted build now checks the actual synthesized LED PACKAGE_PIN/IOSTANDARD
+properties and the CDC register collections, and writes `build/board/board_io.rpt`.
+After pulling, rebuild with `make bitstream-board`. In an existing GUI project,
+ensure `constraints/board_720p.xdc` is enabled in the active constraint set, reset
+synthesis/implementation, and rerun. Do not downgrade NSTD-1 or UCIO-1 severity.
+For a manual check after opening the synthesized design, source
+`scripts/check_board_constraints.tcl` from the finalproject working directory.
+
+Reference: [AMD on managed XDC versus Tcl control flow](https://docs.amd.com/r/2024.2-English/ug903-vivado-using-constraints/About-XDC-Constraints).

@@ -11,9 +11,7 @@ set to_sys [get_cells -hier -regexp {.*bridge/(result_hold|error_hold)_reg.*}]
 # Bound only the actual opposite-domain destinations, not same-domain feedback.
 set ui_dest [get_cells -hier -regexp {.*bridge/(address|payload|state)_reg.*}]
 set sys_dest [get_cells -hier -regexp {.*bridge/(rsp_data|protocol_error)_reg.*}]
-if {[llength $to_ui]==0 || [llength $to_sys]==0 || [llength $ui_dest]==0 || [llength $sys_dest]==0} {
- error "Board DDR3 bundled-data CDC registers did not match; inspect synthesized hierarchy"
-}
+# Collection validation runs in scripts/check_board_constraints.tcl, not managed XDC.
 set_max_delay -datapath_only 6.000 -from $to_ui -to $ui_dest
 set_max_delay -datapath_only 10.000 -from $to_sys -to $sys_dest
 # Snapshot payload crosses via dual-clock BRAM; front bank changes only in blanking.
