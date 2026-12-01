@@ -1,5 +1,9 @@
 # DDR3 capture pipeline — December 1, 2026
 
+**Integration update:** the physical MIG is now checked in and connected in the board top.
+See [current board notes](BOARD.md) for the authoritative build, wiring, display, and validation status.
+The standalone subsystem instructions below remain useful for isolated verification.
+
 ## What changed and why
 
 The new `capture_ddr3` top connects the existing acquisition core to the Urbana

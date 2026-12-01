@@ -9,11 +9,7 @@ test-verilator:
 synth-capture:
 	vivado -mode batch -source scripts/synth_capture.tcl
 test-board:
-	mkdir -p build/capture
-	iverilog -g2012 -s tb_vga_controller_720p -I rtl -o build/capture/tb_vga_controller_720p rtl/vga_controller_720p.sv tb/tb_vga_controller_720p.sv
-	vvp build/capture/tb_vga_controller_720p
-	iverilog -g2012 -s tb_frame_buffer_cdc -I rtl -o build/capture/tb_frame_buffer_cdc rtl/frame_buffer_cdc.sv tb/tb_frame_buffer_cdc.sv
-	vvp build/capture/tb_frame_buffer_cdc
+	$(PYTHON) scripts/test_board.py
 
 .PHONY: test-ddr3 synth-ddr3 project-ddr3
 test-ddr3:
@@ -32,3 +28,11 @@ synth-dsp:
 	vivado -mode batch -source scripts/synth_dsp.tcl
 synth-analyzer:
 	vivado -mode batch -source scripts/synth_dsp.tcl -tclargs analyzer
+
+.PHONY: project-board synth-board bitstream-board
+project-board:
+	vivado -mode batch -source scripts/create_board_project.tcl
+synth-board:
+	vivado -mode batch -source scripts/build_board.tcl
+bitstream-board:
+	vivado -mode batch -source scripts/build_board.tcl -tclargs bitstream

@@ -37,9 +37,9 @@ module vga_controller_720p (
         end
     end
 
-    assign hsync = !((hc >= (H_ACTIVE + H_FRONT)) &&
+    assign hsync = ((hc >= (H_ACTIVE + H_FRONT)) &&
                      (hc < (H_ACTIVE + H_FRONT + H_SYNC)));
-    assign vsync = !((vc >= (V_ACTIVE + V_FRONT)) &&
+    assign vsync = ((vc >= (V_ACTIVE + V_FRONT)) &&
                      (vc < (V_ACTIVE + V_FRONT + V_SYNC)));
     assign active_nblank = (hc < H_ACTIVE) && (vc < V_ACTIVE);
     assign drawX = hc;

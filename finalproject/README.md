@@ -1,3 +1,11 @@
+# Urbana logic analyzer
+
+**Current board build:** see [Board integration and wiring](docs/BOARD.md).
+Run `make project-board` for the cohesive Vivado GUI project, `make synth-board`
+for board synthesis, and `make test-board` for portable video/CDC checks.
+The physical MIG configuration is now checked in and connected to capture, DSP,
+and the double-buffered HDMI waveform/spectrum renderer. Hardware validation remains pending.
+
 # Capture subsystem
 
 **DSP update:** Hann windowing, fixed-point FFT, spectrum power, and peak frequency
