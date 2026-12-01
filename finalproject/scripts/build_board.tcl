@@ -3,6 +3,7 @@ launch_runs synth_1 -jobs 4
 wait_on_run synth_1
 if {[get_property PROGRESS [get_runs synth_1]] ne "100%" || ![string match "*Complete*" [get_property STATUS [get_runs synth_1]]]} {error "Board synthesis failed"}
 open_run synth_1
+report_drc -checks [get_drc_checks REQP-1712] -file [file join $out reference_clock_drc.rpt]
 report_utilization -hierarchical -file [file join $out utilization.rpt]
 report_timing_summary -file [file join $out synthesis_timing.rpt]
 report_cdc -file [file join $out cdc.rpt]

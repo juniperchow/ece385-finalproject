@@ -31,9 +31,12 @@ for name in ('mig_7series_0','clk_wiz_0','hdmi_tx_0'):
         size=f"[{p['size_left']}:{p['size_right']}] " if 'size_left' in p else ''
         ports.append(f'{direction} wire {size}{name_}')
     text+='module '+name+'('+','.join(ports)+'); endmodule\n'
-text+='''module BUFG(input wire I,output wire O);assign O=I;endmodule
-module PLLE2_BASE #(parameter real CLKIN1_PERIOD=0.0,parameter integer DIVCLK_DIVIDE=1,CLKFBOUT_MULT=1,CLKOUT0_DIVIDE=1)
-(input wire CLKIN1,RST,PWRDWN,CLKFBIN,output wire CLKFBOUT,CLKOUT0,CLKOUT1,CLKOUT2,CLKOUT3,CLKOUT4,CLKOUT5,LOCKED);endmodule
+text+='''module IBUF(input wire I,output wire O);assign O=I;endmodule
+module BUFG(input wire I,output wire O);assign O=I;endmodule
+module PLLE2_ADV #(parameter COMPENSATION="ZHOLD",parameter real CLKIN1_PERIOD=0.0,parameter integer DIVCLK_DIVIDE=1,CLKFBOUT_MULT=1,CLKOUT0_DIVIDE=1)
+(input wire CLKIN1,CLKIN2,CLKINSEL,RST,PWRDWN,CLKFBIN,DCLK,DEN,DWE,
+ input wire [6:0] DADDR,input wire [15:0] DI,output wire [15:0] DO,output wire DRDY,
+ output wire CLKFBOUT,CLKOUT0,CLKOUT1,CLKOUT2,CLKOUT3,CLKOUT4,CLKOUT5,LOCKED);endmodule
 '''
 (build/'ip_ports.sv').write_text(text)
 sources=['capture_core','capture_ddr3','ddr3_burst_bridge','spectrum_core','logic_spectrum',

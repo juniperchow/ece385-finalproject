@@ -13,18 +13,23 @@ module mb_hdmi_top(
  output wire [2:0] hdmi_tmds_data_n,hdmi_tmds_data_p,
  output wire [3:0] LED
 );
+ // One physical input buffer. Only the video MMCM sees the direct I/O path;
+ // fabric and the BUF_IN reference PLL share the global 100 MHz clock.
+ wire clk_input,sys_clk100;
+ IBUF system_input(.I(Clk),.O(clk_input));
+ BUFG system_global(.I(clk_input),.O(sys_clk100));
  wire pixel_clk,pixel_x5,video_locked,ref200,ref_locked;
  wire ui_clk,ui_reset,calibrated;
  wire mig_reset=reset_rtl_0 || !ref_locked || !video_locked;
  wire system_arst=mig_reset || ui_reset;
  (* ASYNC_REG="TRUE" *) logic [1:0] sr,pr,cal_sync;
- always_ff @(posedge Clk or posedge system_arst)
+ always_ff @(posedge sys_clk100 or posedge system_arst)
    if(system_arst) sr<=2'b11;else sr<={sr[0],1'b0};
  always_ff @(posedge pixel_clk or posedge system_arst)
    if(system_arst) pr<=2'b11;else pr<={pr[0],1'b0};
- always_ff @(posedge Clk) if(sr[1]) cal_sync<=0;else cal_sync<={cal_sync[0],calibrated};
- ddr_ref_clock reference_clock(.clk100(Clk),.reset(reset_rtl_0),.clk200(ref200),.locked(ref_locked));
- clk_wiz_0 video_clock(.clk_in1(Clk),.reset(reset_rtl_0),.locked(video_locked),
+ always_ff @(posedge sys_clk100) if(sr[1]) cal_sync<=0;else cal_sync<={cal_sync[0],calibrated};
+ ddr_ref_clock reference_clock(.clk100(sys_clk100),.reset(reset_rtl_0),.clk200(ref200),.locked(ref_locked));
+ clk_wiz_0 video_clock(.clk_in1(clk_input),.reset(reset_rtl_0),.locked(video_locked),
    .clk_out1(pixel_clk),.clk_out2(pixel_x5));
  wire [25:0] app_addr;
  wire [2:0] app_cmd;
@@ -54,14 +59,14 @@ module mb_hdmi_top(
  (* mark_debug="true" *) wire [25:0] peak_hz;
  wire snapshot_ready;
  capture_ddr3 acquisition(
-   .sys_clk(Clk),.ui_clk(ui_clk),.arst(system_arst),.init_calib_complete(calibrated),
+   .sys_clk(sys_clk100),.ui_clk(ui_clk),.arst(system_arst),.init_calib_complete(calibrated),
    .probe_async(probe_async),.start(start),.trigger_mode(2'd0),.busy(cap_busy),.done(),.error(cap_error),
    .sample_valid(valid),.sample_last(last),.sample_data(data),.sample_ready(ready),
    .app_addr(app_addr),.app_cmd(app_cmd),.app_en(app_en),.app_rdy(app_rdy),
    .app_wdf_data(app_wdf_data),.app_wdf_mask(app_wdf_mask),.app_wdf_wren(app_wdf_wren),
    .app_wdf_end(app_wdf_end),.app_wdf_rdy(app_wdf_rdy),.app_rd_data(app_rd_data),
    .app_rd_data_valid(app_rd_data_valid),.app_rd_data_end(app_rd_data_end));
- logic_spectrum dsp(.clk(Clk),.rst(sr[1]),.sample_valid(valid),.sample_last(last),.sample_data(data),
+ logic_spectrum dsp(.clk(sys_clk100),.rst(sr[1]),.sample_valid(valid),.sample_last(last),.sample_data(data),
    .sample_ready(ready),.busy(dsp_busy),.error(dsp_error),.spectrum_valid(spec_valid),
    .spectrum_last(spec_last),.spectrum_ready(1'b1),.spectrum_bin(spec_bin),
    .spectrum_re(),.spectrum_im(),.spectrum_power(spec_power),.peak_valid(dsp_done),
@@ -70,7 +75,7 @@ module mb_hdmi_top(
  control_t control;
  logic [9:0] wave_index;
  logic completion_led;
- always_ff @(posedge Clk) begin
+ always_ff @(posedge sys_clk100) begin
    if(sr[1]) begin control<=IDLE;start<=0;publish<=0;wave_index<=0;completion_led<=0;end
    else begin
      start<=0;publish<=0;
@@ -102,7 +107,7 @@ module mb_hdmi_top(
  wire [10:0] read_addr=y<360 ? {1'b0,horizontal[9:0]} : {1'b1,1'b0,horizontal[9:1]};
  wire [8:0] pixel_data;
  wire visible;
- display_snapshot snapshot(.sys_clk(Clk),.pixel_clk(pixel_clk),.arst(system_arst),
+ display_snapshot snapshot(.sys_clk(sys_clk100),.pixel_clk(pixel_clk),.arst(system_arst),
    .wr_en(cache_we),.wr_addr(cache_waddr),.wr_data(cache_wdata),.publish(publish),.ready(snapshot_ready),
    .frame_boundary(x==0&&y==720),.rd_addr(read_addr),.rd_data(pixel_data),.visible(visible));
  vga_controller_720p timing(.pixel_clk(pixel_clk),.reset(pr[1]),.hsync(hs),.vsync(vs),

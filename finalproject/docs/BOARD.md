@@ -57,10 +57,13 @@ unverified. Portable top elaboration uses explicitly labeled port stubs only.
 
 ## Clocks, MIG, and reset decisions
 
-- N15 `Clk` is the 100 MHz acquisition/DSP clock.
+- N15 `Clk` enters one explicit IBUF. Its output feeds the video MMCM directly
+  and a BUFG that supplies the 100 MHz acquisition/DSP clock and reference PLL.
+  The video Clocking Wizard uses `No_buffer` because the top owns the IBUF; its
+  MMCM retains ZHOLD on the direct clock-capable I/O path.
 - The existing video settings produce nominal 74.25 MHz pixels and 371.25 MHz
   serialization (MMCM multiplier 37.125, input divider 5, output dividers 10/2).
-- A dedicated `PLLE2_BASE` generates 200 MHz for the MIG's unbuffered IDELAY
+- A dedicated `PLLE2_ADV` with `COMPENSATION="BUF_IN"` generates 200 MHz for the MIG's unbuffered IDELAY
   reference-clock input, with BUFG feedback/output. Vendor primitive frequency
   parameters are static elaboration constants, not behavioral real-valued logic.
 - MIG uses its own differential system-clock inputs C1/B1, as in the checked-in
@@ -146,3 +149,31 @@ Juniper should run `make synth-board`, inspect resource and timing reports, then
 `make bitstream-board`, verify calibration LED0, connect a safe known waveform,
 and verify the display and ILA peak. If calibration fails, diagnose the MIG
 example/clock/reset/board wiring before changing the capture or FFT arithmetic.
+
+## REQP-1712 reference-clock correction
+
+The initial board wrapper used PLLE2_BASE (which maps to PLLE2_ADV with default
+ZHOLD compensation) on a clock shared with fabric. Vivado reported REQP-1712:
+that compensation mode requires a clock-capable I/O input path, whereas the shared
+fabric clock can acquire a global buffer. The corrected topology is explicit:
+
+```
+N15 Clk -> IBUF -> video MMCM (No_buffer input, ZHOLD) -> HDMI clocks
+               -> BUFG -> capture/DSP + reference PLL (BUF_IN) -> BUFG -> MIG clk_ref_i
+```
+
+PLLE2_ADV exposes the compensation attribute that PLLE2_BASE does not. The PLL
+still generates 200 MHz (100 MHz x 10 / 5); unused clock-select and DRP inputs are
+tied off. DDR3 pins, MIG configuration, and sampling rate are unchanged. Neither
+CLOCK_DEDICATED_ROUTE nor the DRC severity is overridden.
+
+After pulling this correction, close the old generated board project and run
+`make bitstream-board` to regenerate IP and rebuild. For the root GUI project,
+reset/regenerate **clk_wiz_0** output products and reset synthesis/implementation;
+do not reuse output products built with its previous input-buffer setting.
+`make synth-board` now writes `build/board/reference_clock_drc.rpt` as well.
+Local board tests check ports and custom logic, not legal clock placement. A clean
+Vivado DRC and implementation run is required to confirm the hardware correction.
+
+References: [AMD 7-series clocking guide, PLL compensation](https://www.amd.com/content/dam/xilinx/support/documents/user_guides/ug472_7Series_Clocking.pdf),
+[Clocking Wizard input buffers](https://docs.amd.com/r/en-US/pg065-clk-wiz/Configuring-Input-Clocks).
