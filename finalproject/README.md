@@ -1,5 +1,11 @@
 # Capture subsystem
 
+**December 1 update:** DDR3-backed capture and readback are now implemented as a
+separate native-MIG subsystem. See [DDR3 design and build notes](docs/DDR3.md) for
+what changed, why, interface contracts, Vivado 2022.2 GUI/batch commands, and the
+remaining physical MIG integration. Run `make test-ddr3` or `make synth-ddr3`.
+
+
 Single-channel 100 kS/s acquisition with configurable sampled-edge triggering and
 1024 x 16-bit frozen-frame BRAM. This is the first subsystem; FFT and HDMI are not
 connected yet. The existing starter project is preserved.
