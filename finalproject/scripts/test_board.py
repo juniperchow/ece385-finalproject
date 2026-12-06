@@ -7,12 +7,12 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1];build=root/'build/board_checks';build.mkdir(parents=True,exist_ok=True)
 def run(args): subprocess.run([str(a) for a in args],cwd=root,check=True)
 verilator=os.environ.get('VERILATOR','verilator')
-for top,src in [('tb_display_snapshot','display_snapshot'),('tb_vga_controller_720p','vga_controller_720p')]:
+for top,src in [('tb_display_snapshot','display_snapshot'),('tb_vga_controller_720p','vga_controller_720p'),('tb_panel_text','panel_text'),('tb_panel_controls','panel_controls')]:
     sources=[f'rtl/{src}.sv',f'tb/{top}.sv']
     if shutil.which(os.environ.get('IVERILOG','iverilog')):
         run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s',top,'-o',build/top,*sources]);run(['vvp',build/top])
     else:
-        run([verilator,'--binary','--timing','-Wall','-Wno-TIMESCALEMOD','-Wno-BLKSEQ','--top-module',top,
+        run([verilator,'--binary','--timing','--language','1800-2012','-Wall','-Wno-TIMESCALEMOD','-Wno-BLKSEQ','--top-module',top,
              '--Mdir',build/top,'-o',build/(top+'_sim'),*sources]);run([build/(top+'_sim')])
 # Derive exact IP port widths from checked-in generated configurations.
 text='/* verilator lint_off DECLFILENAME */\n/* verilator lint_off UNDRIVEN */\n/* verilator lint_off UNUSEDPARAM */\n/* verilator lint_off UNUSEDSIGNAL */\n'
@@ -39,10 +39,10 @@ module PLLE2_ADV #(parameter COMPENSATION="ZHOLD",parameter real CLKIN1_PERIOD=0
  output wire CLKFBOUT,CLKOUT0,CLKOUT1,CLKOUT2,CLKOUT3,CLKOUT4,CLKOUT5,LOCKED);endmodule
 '''
 (build/'ip_ports.sv').write_text(text)
-sources=['capture_core','capture_ddr3','ddr3_burst_bridge','spectrum_core','logic_spectrum',
+sources=['history_recorder','recorder_ddr3','panel_controls','panel_text','panel_font','ddr3_burst_bridge','spectrum_core','logic_spectrum',
          'display_snapshot','ddr_ref_clock','vga_controller_720p']
 if shutil.which(verilator):
-    run([verilator,'--lint-only','-Wall','-Wno-PINCONNECTEMPTY','-Wno-UNUSEDSIGNAL','-Wno-DECLFILENAME','--top-module','mb_hdmi_top',
+    run([verilator,'--lint-only','--language','1800-2012','-Wall','-Wno-PINCONNECTEMPTY','-Wno-UNUSEDSIGNAL','-Wno-DECLFILENAME','--top-module','mb_hdmi_top',
          build/'ip_ports.sv',*[f'rtl/{s}.sv' for s in sources],'finalproject.srcs/sources_1/new/toplevel.sv'])
 else:
     run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s','mb_hdmi_top','-o',build/'elaborated',

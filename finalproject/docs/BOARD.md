@@ -1,199 +1,170 @@
-# Cohesive Urbana board integration — December 1, 2026
+# Urbana continuous DDR3 analyzer — December 6, 2026
 
-## One board-level design
+## Current behavior
 
-`finalproject.srcs/sources_1/new/toplevel.sv` (`mb_hdmi_top`) now connects:
+The physical top `mb_hdmi_top` continuously samples one digital probe at 100 kS/s
+while DDR3 writes, readback, FFT processing, and 720p display updates proceed.
+The old stop/capture/transfer controller is retained for its standalone tests but
+is no longer the board acquisition path.
 
 ```
-probe -> capture BRAM -> real MIG native UI -> DDR3 -> readback stream
-                                                      |          |
-                                                waveform cache   mean/Hann/FFT
-                                                                 |
-                                                           spectrum cache
-                                                      |          |
-                                                frame-boundary publication
-                                                         |
-                                                  720p HDMI renderer
+probe -> synchronizer -> 2048-word BRAM FIFO -> priority DDR writer
+                                                    |
+                                      2 MiB circular DDR3 history
+                                                    |
+                              latest complete / selected frozen frame
+                                      |                         |
+                                waveform cache            mean/Hann/FFT
+                                      |                         |
+                                  double-buffered display + status text
+                                                    |
+                                               720p HDMI
 ```
 
-The top instantiates `capture_ddr3` and `logic_spectrum` separately to tap the
-DDR3 readback stream into the waveform cache. This is the same processing chain
-as `analyzer_dsp`, with a display consumer and physical IP connections added.
-There is no second standalone capture engine and no MIG example traffic generator.
-The waveform on screen is sourced from DDR3 readback, not from the input directly.
+The capacity is 1,048,576 **16-bit sample words**, or 1024 frames of 1024 samples:
+about 10.486 seconds at 100 kS/s. Each word still contains one digital sample in
+bit 0 and zero padding; this is not a 16-channel or analog acquisition system.
+BRAM staging occupies 4 KiB; the full 2 MiB word history resides in external DDR3.
+Live writes wrap and replace the oldest data. Freeze preserves the full history.
 
-## Build / GUI
+## Build and verification
 
-Use Vivado **2022.2**, Python 3, and this source checkout:
+From `finalproject/`, with Python 3 and Icarus Verilog or Verilator 5+:
 
 ```sh
-cd finalproject
-make test-board       # snapshot CDC simulation, 720p timing, top port elaboration
-make test-dsp         # full numerical DSP and native-MIG-model chain tests
-make project-board    # fresh full-board GUI project, generates Xilinx IP
-vivado build/board/project/urbana_analyzer.xpr
-make synth-board      # fresh board project + synthesis + reports
-make bitstream-board  # additionally place/route and generate bitstream
+make test-history       # million-sample ring, stalls/wrap/playback/errors, Python FFT comparison
+make test-board         # snapshot ownership, timing, controls/text, top port checks
+make test-board-system  # full custom top with functional clock/native-UI substitutes
+make test-dsp           # existing independent numerical FFT regression
+make synth-board       # Vivado 2022.2 synthesis, I/O checks, timing/CDC reports
+make bitstream-board   # regenerate project/IP, synthesize, place/route, bitstream
 ```
 
-Each board build recreates its generated project; close that GUI project before
-rebuilding. Edit source files and scripts, not generated copies. This flow does
-not modify the shared root XPR or depend on the teammate's Nextcloud IP repository.
-The root `finalproject.xpr` was also updated with the new source/ROM/constraint
-list and retained MIG and video-clock configurations; open it and regenerate
-missing IP outputs if using that existing project. The scripted project is the
-recommended reproducible build entry point.
+`python3 scripts/test_history.py --quick` omits the million-sample and production
+sampling-divider cases; it retains a small wrapping ring and new recorder/DSP
+integration. The full test uses a faster sampling divider for the million-sample
+case, plus the production divider 1000 on a smaller ring. Both use independent
+UI/system clocks and randomized command/data/read/consumer stalls.
 
-Real Digital HDMI HDL already present in the checkout was copied with its license
-headers into `ip/hdmi/`. This eliminates the external custom-IP-catalog path and
-allows both project flows to compile the same encoder. The Xilinx MIG and Clocking
-Wizard are regenerated from configuration; no functional MIG stub is synthesized.
+For GUI work, run `make project-board`, then open
+`build/board/project/urbana_analyzer.xpr`. Close that generated project before
+rebuilding: each board build recreates it. Source RTL, ROMs, constraints, HDMI HDL,
+and MIG configuration are all in this checkout. The root `finalproject.xpr` also
+contains the new files. After pulling, rebuild rather than reuse old synthesized
+checkpoints or Clocking Wizard output products.
 
-The board script stops on failed synthesis/implementation and checks routed WNS
-and WHS before reporting success. Inspect the timing, DRC, and CDC reports even
-when the script exits successfully. There is no local Vivado installation, so
-Vivado build execution, physical timing closure, and hardware operation remain
-unverified. Portable top elaboration uses explicitly labeled port stubs only.
+Passed portable checks cover all DDR write words, contiguous sample cadence,
+ring wrap, oldest/middle/newest playback, freeze/resume, calibration gating,
+transaction reset, overflow, malformed read responses, and all 513 FFT bins
+against the Python model. The status formatter checks the full 32-bit decimal
+range and the switch controller checks settling. The full custom-top test covers
+live capture, FFT, frame-boundary publication, playback selection, resume, and
+error display together.
 
-## Clocks, MIG, and reset decisions
+**These tests do not verify the Xilinx DDR PHY/calibration, clock locking, physical
+routing, or HDMI serialization. Vivado synthesis/resource fit, timing closure,
+DRC, and physical-board operation still require Juniper's environment.**
+The build reports are under `build/board/`; do not program a timing-failing image.
 
-- N15 `Clk` enters one explicit IBUF. Its output feeds the video MMCM directly
-  and a BUFG that supplies the 100 MHz acquisition/DSP clock and reference PLL.
-  The video Clocking Wizard uses `No_buffer` because the top owns the IBUF; its
-  MMCM retains ZHOLD on the direct clock-capable I/O path.
-- The existing video settings produce nominal 74.25 MHz pixels and 371.25 MHz
-  serialization (MMCM multiplier 37.125, input divider 5, output dividers 10/2).
-- A dedicated `PLLE2_ADV` with `COMPENSATION="BUF_IN"` generates 200 MHz for the MIG's unbuffered IDELAY
-  reference-clock input, with BUFG feedback/output. Vendor primitive frequency
-  parameters are static elaboration constants, not behavioral real-valued logic.
-- MIG uses its own differential system-clock inputs C1/B1, as in the checked-in
-  `mig_a.prj`. Its expected 102.564 MHz input setting follows the course guide;
-  the actual input is 100 MHz. Generated MIG constraints retain the conservative
-  9.75 ns input period.
-- The generated native MIG wrapper exposes a **27-bit** app address. The client
-  still uses 26-bit 16-bit-word addresses; the top explicitly zero-extends it.
-- MIG configuration is x16, 64-bit UI data, native interface, BL8, 2:1 ratio,
-  Internal Vref enabled, strict ordering, and no chip-select port. It is not AXI.
-- Button reset or loss of either reference/video clock lock resets MIG as well as
-  the application. MIG `ui_clk_sync_rst` also resets the application. Each custom
-  domain synchronizes reset release. Do not independently reset the client while
-  leaving old MIG transactions alive.
+## Controls and screen
 
-`board_cdc.xdc` retains bounded bundled-data crossings for the DDR bridge and cuts
-only first-stage synchronizers/async-reset assertion paths. It does not create
-fake UI clocks or blanket-cut the clock domains. MIG-generated constraints own
-DDR3 pins, clock input pins, and PHY timing. Inspect CDC paths in the full netlist.
-
-## Display and frame ownership
-
-A double-buffered 4096x9 dual-clock BRAM holds two snapshots. Each bank reserves
-1024 addresses for waveform samples and 1024 for spectrum heights. The writer
-uses only the hidden bank. After all samples and FFT bins are written, a toggle
-requests publication. The pixel side switches banks only at x=0, y=720 (start of
-vertical blanking), then acknowledges ownership. The writer cannot reuse the old
-front bank until that acknowledgment returns. Both domains share reset, which
-invalidates the visible frame without clearing the RAM array.
-
-The old `frame_buffer_cdc` is no longer instantiated or included in the board
-source list. This avoids its early acknowledgment and overlapping writes/reads.
-The new portable test checks every address in both banks, simultaneous reading of
-the visible bank while filling the hidden bank, blocked writes during publication,
-frame-boundary switching, and reset invalidation.
-
-720p timing uses positive H/V sync (40-pixel H pulse, 5-line V pulse). The pixel
-coordinates, blanking, and sync signals are delayed one clock to align with the
-BRAM read latency. The timing test checks all 1,237,500 pixel clocks of a frame.
-
-On screen: green waveform levels at y=150/250; blue spectrum bars above y=650.
-The waveform occupies x=128..1151. Spectrum bins 0..511 occupy two pixels each;
-Nyquist bin 512 participates in peak detection but is not drawn. Bar height is a
-coarse logarithmic mapping: six pixels per highest-set-bit position of power,
-not calibrated dB. Before the first completed snapshot, graphs stay blank.
-
-Acquisition runs automatically in immediate-trigger mode after calibration and
-waits for frame publication before the next capture. No extra arm button is
-required. Numeric peak-frequency text and selectable trigger UI are not yet drawn;
-`peak_bin` and `peak_hz` are retained as marked debug nets for ILA inspection.
-
-## Wiring / status
-
-| Signal | Board connection |
+| Connection | Behavior |
 |---|---|
-| probe_async | F14, master-XDC name JA1_P on PMOD A; 3.3 V logic and common ground |
-| reset_rtl_0 | BTN0, J2, LVCMOS25, active high |
-| LED0 | C13: synchronized DDR3 calibration complete |
-| LED1 | C14: capture/DSP protocol error; reset to recover |
-| LED2 | D14: capture or DSP busy |
-| LED3 | D15: toggles on each completed FFT frame |
-| HDMI | Clock U16/V17; data U17/U18, R16/R17, R14/T14 |
-| DDR3 | Generated MIG constraints from Juniper's `mig_a.prj`; no repinning |
+| Probe: PMOD A JA1_P, FPGA F14 | 0–3.3 V digital input; connect common ground. Do not apply 5 V. |
+| BTN0, J2 | Active-high reset: clears counters/history validity and restarts MIG/application. |
+| SW0 = 0 | Live continuous recording; FFT/display use a recent complete DDR frame. |
+| SW0 = 1 | Finish the current 1024-sample capture frame, drain writes, then freeze. |
+| SW10:1 | Binary chronological playback index, SW1 is bit 0. 0 = oldest, 1023 = newest when full. Out-of-range indices clamp to newest available. |
+| LED0 | DDR3 calibrated. |
+| LED1 | Sticky acquisition/DDR/DSP fault; reset to recover. |
+| LED2 | Acquisition enabled in live mode (may stay on while finishing a freeze request). |
+| LED3 | Toggles after each completed FFT; rapid flicker is normal. |
 
-Do not connect a 5 V Arduino output directly to the 3.3 V probe pin; level-shift
-if necessary. Confirm the connector label before connecting the signal.
+Switches pass through two-flop synchronizers, then the entire vector must remain
+unchanged for 20 ms before it is applied. Selection is latched per read frame;
+changing switches never mixes two frames within one FFT. Freezing can take an
+additional capture-frame interval and outstanding memory-transfer time. The next
+published result identifies its mode: LIVE, WAIT (freeze requested), PLAY, or FAIL.
+After resume, the ring resumes writing; frozen wall-clock time is not represented
+in the sample index (no timestamp storage). Reset first if a new independent recording
+is desired. Frozen frame selection is manual playback, not automatic scrolling.
 
-Pin source: [Real Digital Urbana master XDC V2I1](https://www.realdigital.org/downloads/1f07b1146ec59e165634a5b6c782a17d.txt).
-Its HDMI I/O-standard typo `TDMS_33` is corrected to Vivado's `TMDS_33` here.
-The old lab XDC contains unrelated ILA/port constraints and is not used in this build.
+The monitor displays a 1280x720 image at nominal 60 Hz: green high/low waveform,
+blue logarithmic power bars, frequency-axis endpoints, numeric peak Hz, accepted
+sample count, dropped-sample count, committed history-frame count, and view index.
+The waveform spans 1024 samples (~10.24 ms). Spectrum bins 0..511 span approximately
+0..50 kHz; Nyquist bin 512 participates in peak detection but is not drawn.
+Frequency spacing is 97.65625 Hz; the displayed integer peak is bin-derived, not
+an interpolated frequency measurement. DC mean removal suppresses constant inputs.
+Bar heights are coarse logarithmic power, not calibrated dB.
 
-## Validation status and next checks
+The display selects recent frames at its own cadence. **Not every recorded frame
+is FFT-processed**, and this selection is not acquisition loss. The recorder keeps
+sampling independently. Status values and graph contents are published together
+in vertical blanking, so counters update at the display rate rather than every
+sample. SAMPLES counts accepted samples, including those still staged; HISTORY
+counts fully committed DDR frames. While replacing a full ring slot, HISTORY may
+briefly be 1023; after a clean freeze it is 1024.
 
-Passed locally: snapshot ownership simulation; complete 720p timing checks;
-board top elaboration against generated MIG HDL ports and Clocking Wizard/HDMI
-XCI ports; DSP numerical/adapter tests and complete native-MIG-model DSP chain.
-The MIG XCI's generic boundary metadata includes ports not present in its native
-HDL, so the port check deliberately uses the generated MIG wrapper as authority.
-No vendor PHY, clock primitive behavior, or TMDS serialization is simulated by
-that port check. No hardware-success claim is implied.
+## Interface and ownership decisions
 
-Juniper should run `make synth-board`, inspect resource and timing reports, then
-`make bitstream-board`, verify calibration LED0, connect a safe known waveform,
-and verify the display and ILA peak. If calibration fails, diagnose the MIG
-example/clock/reset/board wiring before changing the capture or FFT arithmetic.
+| Item | Contract / reason |
+|---|---|
+| `history_recorder` | System-clock-only sampler, FIFO, write/read arbitration and ring ownership. |
+| `recorder_ddr3` | Wraps recorder and existing one-outstanding-BL8 CDC bridge; resets both domains. |
+| Ring address | 20-bit word index, zero-extended to bridge 26-bit and MIG 27-bit address. Low three bits zero per BL8. |
+| BRAM FIFO | 2048 x 16, synchronous read, no RAM reset; reader assembles eight words per request. Provides about 20 ms staging, not an unlimited stall guarantee. |
+| Writer priority | At each burst boundary, queued writes precede reads unless the write would overwrite the pinned read frame. |
+| Committed frames | A slot becomes valid only after all 128 BL8 write responses; invalidate oldest before overwriting its first burst. |
+| Read protection | The active read frame is pinned until all 1024 samples are accepted. Slow consumers can eventually exhaust staging, but cannot silently tear a frame. |
+| Freeze | Sampling stops only on a 1024-sample boundary; frozen asserts after staging and outstanding writes drain. |
+| Overflow | The first unaccepted sample increments DROPPED to 1 and latches fault, stopping acquisition. It is an explicit stop-on-loss detector, not a counter of all samples after failure. |
+| Protocol fault | Malformed read responses stop the recorder. Reset is required; a failed transfer is not reported as a valid recording. |
+| Metadata CDC | ASCII status occupies hidden-bank cache addresses 1792..2047 and shares the waveform/spectrum publication handshake. No asynchronous counter bus goes directly to pixels. |
+| Decimal conversion | Parallel iterative double-dabble conversion takes 32 clocks, avoiding a long combinational decimal conversion path. |
+| Font | Checked-in 8x16 ASCII `.mem`, optionally regenerated by `scripts/gen_font.py` using Pillow's built-in bitmap font. Normal builds do not need Pillow. |
 
-## REQP-1712 reference-clock correction
+## Clock/IP and constraints
 
-The initial board wrapper used PLLE2_BASE (which maps to PLLE2_ADV with default
-ZHOLD compensation) on a clock shared with fabric. Vivado reported REQP-1712:
-that compensation mode requires a clock-capable I/O input path, whereas the shared
-fabric clock can acquire a global buffer. The corrected topology is explicit:
+N15's 100 MHz oscillator enters one IBUF. The video MMCM takes that direct I/O
+path with `No_buffer` Clocking Wizard input and ZHOLD compensation; a BUFG supplies
+the acquisition/DSP clock and the reference PLL. PLLE2_ADV uses BUF_IN compensation
+and generates 200 MHz for MIG IDELAY reference (100 x 10 / 5). Video settings remain
+74.25/371.25 MHz. This preserves the REQP-1712 correction; no dedicated-route or
+DRC-severity overrides are used.
 
-```
-N15 Clk -> IBUF -> video MMCM (No_buffer input, ZHOLD) -> HDMI clocks
-               -> BUFG -> capture/DSP + reference PLL (BUF_IN) -> BUFG -> MIG clk_ref_i
-```
+MIG retains Juniper's checked-in native x16/64-bit-UI, BL8, 2:1 configuration,
+Internal Vref, strict ordering, differential C1/B1 clock, no chip-select port.
+Its course-guide 102.564 MHz setting retains the conservative 9.75 ns constraint
+for the actual 100 MHz input. MIG-generated constraints own DDR3 pins/PHY timing.
+Reset or loss of clock lock resets MIG and the application together; custom-domain
+reset release is synchronized. Never independently reset a client with an old MIG
+transaction outstanding.
 
-PLLE2_ADV exposes the compensation attribute that PLLE2_BASE does not. The PLL
-still generates 200 MHz (100 MHz x 10 / 5); unused clock-select and DRP inputs are
-tied off. DDR3 pins, MIG configuration, and sampling rate are unchanged. Neither
-CLOCK_DEDICATED_ROUTE nor the DRC severity is overridden.
+Board XDC uses explicit pin statements, including all eleven switches and four
+LEDs. General Tcl validation is in `check_board_constraints.tcl`, not inside XDC.
+The script checks actual port properties and CDC register collections after
+synthesis. CDC constraints bound bundled DDR payload paths and cut first-stage
+synchronizers/reset assertion paths; there are no blanket asynchronous-clock cuts.
+HDMI RTL is checked in under `ip/hdmi/` with its license; no external IP repository
+is required.
 
-After pulling this correction, close the old generated board project and run
-`make bitstream-board` to regenerate IP and rebuild. For the root GUI project,
-reset/regenerate **clk_wiz_0** output products and reset synthesis/implementation;
-do not reuse output products built with its previous input-buffer setting.
-`make synth-board` now writes `build/board/reference_clock_drc.rpt` as well.
-Local board tests check ports and custom logic, not legal clock placement. A clean
-Vivado DRC and implementation run is required to confirm the hardware correction.
+Pin reference: [Real Digital Urbana master XDC](https://www.realdigital.org/downloads/1f07b1146ec59e165634a5b6c782a17d.txt).
+Clock reference: [AMD UG472](https://www.amd.com/content/dam/xilinx/support/documents/user_guides/ug472_7Series_Clocking.pdf).
 
-References: [AMD 7-series clocking guide, PLL compensation](https://www.amd.com/content/dam/xilinx/support/documents/user_guides/ug472_7Series_Clocking.pdf),
-[Clocking Wizard input buffers](https://docs.amd.com/r/en-US/pg065-clk-wiz/Configuring-Input-Clocks).
+## Suggested 3–4 minute demonstration
 
-## LED NSTD-1 / UCIO-1 correction
+1. Start with SW0 down, selector zero, a safe 1 kHz square-wave input, and calibrated
+   LED0. Explain the waveform, spectrum/harmonics, bin resolution, and zero drops.
+2. Record for at least 12 seconds; change the source from 1 kHz to 4 kHz around
+   second 6. Point out SAMPLES exceeding 1,048,576 while the display stays live.
+3. Raise SW0 and wait for PLAY with HISTORY 1024 and DROPPED 0. Set SW10:1 all down
+   for oldest history, then all up for newest. Their peaks should show the earlier
+   and later frequencies. This demonstrates retained DDR history beyond staging.
+4. Lower SW0 and show recording resumes. Explain the FIFO, native MIG transfers,
+   FFT, and pixel-domain bank handshake. Both teammates should rehearse this flow.
 
-If the four LED ports are reported as DEFAULT/unlocated, their I/O constraints
-were not applied. The original board XDC used a Tcl foreach loop for those four
-assignments; managed XDC supports a restricted command set, not general Tcl
-control flow. The file now uses four explicit `set_property` commands, matching
-the Urbana master XDC: LED0..3 = C13, C14, D14, D15, all LVCMOS33.
-The CDC collection-validation conditional was also moved out of managed XDC into
-`scripts/check_board_constraints.tcl`.
-
-The scripted build now checks the actual synthesized LED PACKAGE_PIN/IOSTANDARD
-properties and the CDC register collections, and writes `build/board/board_io.rpt`.
-After pulling, rebuild with `make bitstream-board`. In an existing GUI project,
-ensure `constraints/board_720p.xdc` is enabled in the active constraint set, reset
-synthesis/implementation, and rerun. Do not downgrade NSTD-1 or UCIO-1 severity.
-For a manual check after opening the synthesized design, source
-`scripts/check_board_constraints.tcl` from the finalproject working directory.
-
-Reference: [AMD on managed XDC versus Tcl control flow](https://docs.amd.com/r/2024.2-English/ug903-vivado-using-constraints/About-XDC-Constraints).
+A zero drop count does not itself prove error-free physical DDR data. Confirm
+hardware calibration, timing, stable known-input readback and changing-history
+playback before recording the final video. Signal-generation hardware is external;
+no test pattern generator is connected to the board probe by this change.

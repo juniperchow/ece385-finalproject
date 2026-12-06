@@ -2,6 +2,7 @@
 // Physical Urbana top. DDR3/clock pins come from the checked-in MIG configuration.
 module mb_hdmi_top(
  input wire logic Clk,reset_rtl_0,probe_async,sys_clk_p,sys_clk_n,
+ input wire logic [10:0] SW,
  inout wire [15:0] ddr3_dq,
  inout wire [1:0] ddr3_dqs_n,ddr3_dqs_p,
  output wire [12:0] ddr3_addr,
@@ -49,7 +50,13 @@ module mb_hdmi_top(
    .app_wdf_end(app_wdf_end),.app_wdf_rdy(app_wdf_rdy),.app_rd_data(app_rd_data),
    .app_rd_data_valid(app_rd_data_valid),.app_rd_data_end(app_rd_data_end),
    .app_sr_req(1'b0),.app_ref_req(1'b0),.app_zq_req(1'b0),.app_sr_active(),.app_ref_ack(),.app_zq_ack());
+ wire [10:0] switches;
+ panel_controls controls(.clk(sys_clk100),.rst(sr[1]),.switches_async(SW),.switches(switches));
  logic start,publish;
+ wire frame_ready,frozen;
+ wire [31:0] recorded_samples,dropped_samples;
+ wire [10:0] history_frames;
+ wire [9:0] view_index;
  wire cap_busy,cap_error,valid,last,ready,dsp_busy,dsp_error,dsp_done;
  wire [15:0] data;
  wire spec_valid,spec_last;
@@ -58,9 +65,11 @@ module mb_hdmi_top(
  (* mark_debug="true" *) wire [9:0] peak_bin;
  (* mark_debug="true" *) wire [25:0] peak_hz;
  wire snapshot_ready;
- capture_ddr3 acquisition(
+ recorder_ddr3 acquisition(
    .sys_clk(sys_clk100),.ui_clk(ui_clk),.arst(system_arst),.init_calib_complete(calibrated),
-   .probe_async(probe_async),.start(start),.trigger_mode(2'd0),.busy(cap_busy),.done(),.error(cap_error),
+   .probe_async(probe_async),.frame_start(start),.frame_ready(frame_ready),.frame_busy(cap_busy),
+   .freeze(switches[0]),.play_index(switches[10:1]),.frozen(frozen),.fault(cap_error),
+   .sample_count(recorded_samples),.drop_count(dropped_samples),.history_frames(history_frames),.view_index(view_index),
    .sample_valid(valid),.sample_last(last),.sample_data(data),.sample_ready(ready),
    .app_addr(app_addr),.app_cmd(app_cmd),.app_en(app_en),.app_rdy(app_rdy),
    .app_wdf_data(app_wdf_data),.app_wdf_mask(app_wdf_mask),.app_wdf_wren(app_wdf_wren),
@@ -71,20 +80,51 @@ module mb_hdmi_top(
    .spectrum_last(spec_last),.spectrum_ready(1'b1),.spectrum_bin(spec_bin),
    .spectrum_re(),.spectrum_im(),.spectrum_power(spec_power),.peak_valid(dsp_done),
    .peak_bin(peak_bin),.peak_hz(peak_hz),.peak_power());
- typedef enum logic [1:0] {IDLE,RUN,WAIT_PUBLISH,WAIT_DISPLAY} control_t;
+ typedef enum logic [2:0] {IDLE,RUN,CLEAR,FORMAT,META,WAIT_PUBLISH,WAIT_DISPLAY} control_t;
  control_t control;
  logic [9:0] wave_index;
- logic completion_led;
+ logic [10:0] clear_index;
+ logic [7:0] text_index;
+ logic completion_led,view_frozen;
+ logic [31:0] shown_count,shown_drop;
+ logic [25:0] shown_peak;
+ logic [10:0] shown_history;
+ logic [9:0] shown_view;
+ logic shown_frozen,shown_pending,shown_fault;
+ wire [7:0] text_character;
+ logic text_load;
+ wire text_ready;
+ panel_text text_builder(.clk(sys_clk100),.rst(sr[1]),.load(text_load),.ready(text_ready),.index(text_index),.frozen(shown_frozen),.freeze_pending(shown_pending),
+   .fault(shown_fault),.sample_count(shown_count),.drop_count(shown_drop),.peak_hz(shown_peak),
+   .history_frames(shown_history),.view_index(shown_view),.character(text_character));
  always_ff @(posedge sys_clk100) begin
-   if(sr[1]) begin control<=IDLE;start<=0;publish<=0;wave_index<=0;completion_led<=0;end
-   else begin
-     start<=0;publish<=0;
+   if(sr[1]) begin
+     control<=IDLE;start<=0;publish<=0;text_load<=0;wave_index<=0;completion_led<=0;
+     text_index<=0;clear_index<=0;view_frozen<=0;shown_count<=0;shown_drop<=0;
+     shown_peak<=0;shown_history<=0;shown_view<=0;shown_frozen<=0;shown_pending<=0;shown_fault<=0;
+   end else begin
+     start<=0;publish<=0;text_load<=0;
+     if(start&&frame_ready) view_frozen<=frozen;
      if(valid&&ready) wave_index<=wave_index+1'b1;
+     if((control==RUN&&dsp_done)||((control==RUN||control==IDLE)&&(cap_error||dsp_error)&&snapshot_ready)) begin
+       shown_count<=recorded_samples;shown_drop<=dropped_samples;shown_peak<=peak_hz;
+       shown_history<=history_frames;shown_view<=view_index;
+       shown_frozen<=view_frozen;shown_pending<=switches[0]&&!view_frozen;
+       shown_fault<=cap_error||dsp_error;text_index<=0;text_load<=1;
+     end
      case(control)
-       IDLE: if(cal_sync[1]&&snapshot_ready&&!cap_busy&&!dsp_busy&&!cap_error&&!dsp_error) begin
-         start<=1;wave_index<=0;control<=RUN;
+       IDLE: if(snapshot_ready) begin
+         if(cap_error||dsp_error) begin clear_index<=0;control<=CLEAR;end
+         else if(cal_sync[1]&&frame_ready&&!dsp_busy) begin
+           start<=1;wave_index<=0;control<=RUN;
+         end
        end
-       RUN: if(dsp_done) begin publish<=1;completion_led<=~completion_led;control<=WAIT_PUBLISH;end
+       RUN: if(cap_error||dsp_error) begin clear_index<=0;control<=CLEAR;end
+            else if(dsp_done) begin completion_led<=~completion_led;control<=FORMAT;end
+       CLEAR: if(clear_index==1536) control<=FORMAT;else clear_index<=clear_index+1'b1;
+       FORMAT: if(!text_load&&text_ready) control<=META;
+       META: if(text_index==255) begin publish<=1;control<=WAIT_PUBLISH;end
+             else text_index<=text_index+1'b1;
        WAIT_PUBLISH: if(!snapshot_ready) control<=WAIT_DISPLAY;
        WAIT_DISPLAY: if(snapshot_ready) control<=IDLE;
        default: control<=IDLE;
@@ -96,15 +136,20 @@ module mb_hdmi_top(
    bar_height=0;
    for(integer b=0;b<33;b=b+1) if(power_value[b]) bar_height=9'((b+1)*6);
  endfunction
- wire cache_we=(valid&&ready)||spec_valid;
- wire [10:0] cache_waddr=spec_valid ? {1'b1,spec_bin} : {1'b0,wave_index};
- wire [8:0] cache_wdata=spec_valid ? bar_height(spec_power) : {8'b0,data[0]};
+ wire cache_we=control==CLEAR||control==META||(valid&&ready)||spec_valid;
+ wire [10:0] cache_waddr=control==CLEAR ? clear_index : control==META ? {3'b111,text_index} :
+                          spec_valid ? {1'b1,spec_bin} : {1'b0,wave_index};
+ wire [8:0] cache_wdata=control==CLEAR ? 9'b0 : control==META ? {1'b0,text_character} :
+                         spec_valid ? bar_height(spec_power) : {8'b0,data[0]};
  wire [10:0] x,y;
  wire hs,vs,de;
  logic [10:0] xd,yd;
  logic hsd,vsd,ded;
  wire [10:0] horizontal=x-11'd128;
- wire [10:0] read_addr=y<360 ? {1'b0,horizontal[9:0]} : {1'b1,1'b0,horizontal[9:1]};
+ wire text_area=(y>=16&&y<112)||(y>=672&&y<704);
+ wire [10:0] text_y=y-11'd16;
+ wire [1:0] text_row=y>=672 ? 2'd3 : text_y[6:5];
+ wire [10:0] read_addr=text_area ? {3'b111,text_row,horizontal[9:4]} : y<360 ? {1'b0,horizontal[9:0]} : {1'b1,1'b0,horizontal[9:1]};
  wire [8:0] pixel_data;
  wire visible;
  display_snapshot snapshot(.sys_clk(sys_clk100),.pixel_clk(pixel_clk),.arst(system_arst),
@@ -116,6 +161,11 @@ module mb_hdmi_top(
    if(pr[1]) begin xd<=0;yd<=0;hsd<=1;vsd<=1;ded<=0;end
    else begin xd<=x;yd<=y;hsd<=hs;vsd<=vs;ded<=de;end
  end
+ wire [10:0] delayed_horizontal=xd-11'd128;
+ wire [10:0] delayed_text_y=yd>=672 ? yd-11'd672 : yd-11'd16;
+ wire text_ink;
+ panel_font glyph(.character(pixel_data[6:0]),.row(delayed_text_y[4:1]),
+   .column(delayed_horizontal[3:1]),.ink(text_ink));
  logic [3:0] red,green,blue;
  always_comb begin
    red=0;green=0;blue=0;
@@ -123,8 +173,10 @@ module mb_hdmi_top(
      blue=1;
      if(xd>=128&&xd<1152) begin
        if(yd==300||yd==650) begin red=3;green=3;blue=3;end
-       if(visible&&yd<360 && (pixel_data[0] ? (yd>=147&&yd<=153) : (yd>=247&&yd<=253)))
+       if(visible&&yd>=112&&yd<360 && (pixel_data[0] ? (yd>=147&&yd<=153) : (yd>=247&&yd<=253)))
          begin red=0;green=15;blue=8;end
+       if(visible&&((yd>=16&&yd<112)||(yd>=672&&yd<704))&&text_ink)
+         begin red=15;green=15;blue=15;end
        if(visible&&yd>=400&&yd<650&&yd>=11'd650-{2'b0,pixel_data})
          begin red=3;green=8;blue=15;end
      end
@@ -135,6 +187,6 @@ module mb_hdmi_top(
    .aux0_din(4'b0),.aux1_din(4'b0),.aux2_din(4'b0),.ade(1'b0),
    .TMDS_CLK_P(hdmi_tmds_clk_p),.TMDS_CLK_N(hdmi_tmds_clk_n),
    .TMDS_DATA_P(hdmi_tmds_data_p),.TMDS_DATA_N(hdmi_tmds_data_n));
- assign LED={completion_led,(cap_busy||dsp_busy),(cap_error||dsp_error),cal_sync[1]};
+ assign LED={completion_led,(cal_sync[1]&&!frozen&&!cap_error),(cap_error||dsp_error),cal_sync[1]};
 endmodule
 `default_nettype wire

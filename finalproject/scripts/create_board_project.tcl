@@ -4,7 +4,7 @@ set out [file join $root build board]
 exec python3 [file join $root scripts dsp_model.py]
 create_project -force urbana_analyzer [file join $out project] -part xc7s50csga324-1
 set_property target_language Verilog [current_project]
-foreach f {capture_core ddr3_burst_bridge capture_ddr3 spectrum_core logic_spectrum display_snapshot ddr_ref_clock vga_controller_720p} {
+foreach f {ddr3_burst_bridge history_recorder recorder_ddr3 panel_controls panel_text panel_font spectrum_core logic_spectrum display_snapshot ddr_ref_clock vga_controller_720p} {
  add_files -norecurse [file join $root rtl ${f}.sv]
 }
 add_files -norecurse [file join $root finalproject.srcs sources_1 new toplevel.sv]

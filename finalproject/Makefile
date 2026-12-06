@@ -36,3 +36,11 @@ synth-board:
 	vivado -mode batch -source scripts/build_board.tcl
 bitstream-board:
 	vivado -mode batch -source scripts/build_board.tcl -tclargs bitstream
+
+.PHONY: test-history
+test-history:
+	$(PYTHON) scripts/test_history.py
+
+.PHONY: test-board-system
+test-board-system: test-board
+	$(PYTHON) scripts/test_board_system.py

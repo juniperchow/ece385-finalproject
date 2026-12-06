@@ -1,12 +1,25 @@
 # Urbana logic analyzer
 
-**Current board build:** see [Board integration and wiring](docs/BOARD.md).
-Run `make project-board` for the cohesive Vivado GUI project, `make synth-board`
-for board synthesis, and `make test-board` for portable video/CDC checks.
-The physical MIG configuration is now checked in and connected to capture, DSP,
-and the double-buffered HDMI waveform/spectrum renderer. Hardware validation remains pending.
+Current board: **continuous 100 kS/s acquisition, 2 MiB circular DDR3 history,
+freeze/indexed playback, live FFT, and 720p waveform/spectrum with numeric status.**
+See [Board architecture, controls, verification, and demo](docs/BOARD.md).
 
-# Capture subsystem
+```sh
+make test-history
+make test-board-system
+make synth-board
+make bitstream-board
+```
+
+`make project-board` creates the Vivado 2022.2 GUI project. SW0 freezes/resumes;
+SW10:1 selects a retained frame while frozen. Hardware validation remains pending.
+
+# Legacy capture subsystem reference
+
+The following documents the original standalone capture block and its tests.
+The current board uses `recorder_ddr3` / `history_recorder` instead.
+
+
 
 **DSP update:** Hann windowing, fixed-point FFT, spectrum power, and peak frequency
 are implemented, with a capture/DDR3/DSP integration top. See [DSP notes](docs/DSP.md)
@@ -21,8 +34,8 @@ remaining physical MIG integration. Run `make test-ddr3` or `make synth-ddr3`.
 
 
 Single-channel 100 kS/s acquisition with configurable sampled-edge triggering and
-1024 x 16-bit frozen-frame BRAM. This is the first subsystem; FFT and HDMI are not
-connected yet. The existing starter project is preserved.
+1024 x 16-bit frozen-frame BRAM. This standalone block remains useful for its trigger tests; it is not the current
+board acquisition path. FFT and HDMI are connected in the board top.
 
 ## Run
 
