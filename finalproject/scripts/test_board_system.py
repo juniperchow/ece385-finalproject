@@ -27,12 +27,12 @@ modules=['history_recorder','recorder_ddr3','panel_controls','panel_text','panel
 sources=[build/'functional_ips.sv',*[root/f'rtl/{s}.sv' for s in modules],
          root/'finalproject.srcs/sources_1/new/toplevel.sv',root/'tb/tb_board_system.sv']
 if shutil.which(os.environ.get('IVERILOG','iverilog')):
-    subprocess.run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s','tb_board_system','-o',str(build/'system_sim'),*map(str,sources)],check=True)
-    command=[os.environ.get('VVP','vvp'),str(build/'system_sim')]
+    subprocess.run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s','tb_board_system','-o',str(build/'system_sim.vvp'),*map(str,sources)],check=True)
+    command=[os.environ.get('VVP','vvp'),str(build/'system_sim.vvp')]
 else:
     subprocess.run([os.environ.get('VERILATOR','verilator'),'--binary','--timing','--language','1800-2012','-Wall',
                    '-Wno-TIMESCALEMOD','-Wno-BLKSEQ','-Wno-PROCASSINIT','-Wno-PINCONNECTEMPTY','-Wno-UNUSEDSIGNAL',
                    '-Wno-DECLFILENAME','-Wno-SYNCASYNCNET','--top-module','tb_board_system',
-                   '--Mdir',str(build/'system_obj'),'-o',str(build/'system_sim'),*map(str,sources)],check=True)
-    command=[str(build/'system_sim')]
+                   '--Mdir',str(build/'system_obj'),'-o',str(build/'system_sim_verilator'),*map(str,sources)],check=True)
+    command=[str(build/'system_sim_verilator')]
 subprocess.run(command,cwd=build,check=True)

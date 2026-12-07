@@ -168,3 +168,14 @@ A zero drop count does not itself prove error-free physical DDR data. Confirm
 hardware calibration, timing, stable known-input readback and changing-history
 playback before recording the final video. Signal-generation hardware is external;
 no test pattern generator is connected to the board probe by this change.
+
+## December 7 simulator portability correction
+
+Declare `frame_ready` before the continuous assignment that uses it in the history
+testbench. Icarus 13 rejected the previous forward reference under
+`default_nettype none`; Verilator had accepted it. This changes no hardware RTL.
+Icarus `.vvp` outputs and Verilator executables now have separate names, avoiding
+file/directory collisions and stale executables when switching simulators.
+Icarus 13 passed `test_history.py --quick` (including Python FFT comparison) and
+`test_board.py`; the million-sample and full-board testbench configurations also
+elaborated. The full-capacity execution results above were obtained with Verilator.

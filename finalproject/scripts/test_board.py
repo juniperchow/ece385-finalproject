@@ -10,7 +10,7 @@ verilator=os.environ.get('VERILATOR','verilator')
 for top,src in [('tb_display_snapshot','display_snapshot'),('tb_vga_controller_720p','vga_controller_720p'),('tb_panel_text','panel_text'),('tb_panel_controls','panel_controls')]:
     sources=[f'rtl/{src}.sv',f'tb/{top}.sv']
     if shutil.which(os.environ.get('IVERILOG','iverilog')):
-        run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s',top,'-o',build/top,*sources]);run(['vvp',build/top])
+        run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s',top,'-o',build/(top+'.vvp'),*sources]);run([os.environ.get('VVP','vvp'),build/(top+'.vvp')])
     else:
         run([verilator,'--binary','--timing','--language','1800-2012','-Wall','-Wno-TIMESCALEMOD','-Wno-BLKSEQ','--top-module',top,
              '--Mdir',build/top,'-o',build/(top+'_sim'),*sources]);run([build/(top+'_sim')])

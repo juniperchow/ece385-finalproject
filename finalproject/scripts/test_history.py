@@ -17,14 +17,14 @@ args=parser.parse_args()
 configurations=((12,32),) if args.quick else ((12,32),(20,32),(12,1000))
 for ring_bits, divisor in configurations:
     if shutil.which(os.environ.get('IVERILOG', 'iverilog')):
-        run([os.environ.get('IVERILOG','iverilog'), '-g2012', '-s', 'tb_recorder_ddr3', f'-Ptb_recorder_ddr3.SAMPLE_DIV={divisor}', f'-Ptb_recorder_ddr3.RING_BITS={ring_bits}', '-o', build/'sim', *sources])
-        run([os.environ.get('VVP','vvp'), build/'sim'])
+        run([os.environ.get('IVERILOG','iverilog'), '-g2012', '-s', 'tb_recorder_ddr3', f'-Ptb_recorder_ddr3.SAMPLE_DIV={divisor}', f'-Ptb_recorder_ddr3.RING_BITS={ring_bits}', '-o', build/'sim.vvp', *sources])
+        run([os.environ.get('VVP','vvp'), build/'sim.vvp'])
     else:
         run([os.environ.get('VERILATOR','verilator'), '--binary', '--timing', '--language', '1800-2012',
              '-Wall', '-Wno-TIMESCALEMOD', '-Wno-PINCONNECTEMPTY', '-Wno-UNUSEDSIGNAL',
              '-Wno-BLKSEQ', '-Wno-PROCASSINIT', '-Wno-SYNCASYNCNET',
-             '--top-module', 'tb_recorder_ddr3', f'-GSAMPLE_DIV={divisor}', f'-GRING_BITS={ring_bits}', '--Mdir', build/'obj', '-o', build/'sim', *sources])
-        run([build/'sim'])
+             '--top-module', 'tb_recorder_ddr3', f'-GSAMPLE_DIV={divisor}', f'-GRING_BITS={ring_bits}', '--Mdir', build/'obj', '-o', build/'sim_verilator', *sources])
+        run([build/'sim_verilator'])
 
 from dsp_model import roms
 roms()
@@ -34,13 +34,13 @@ for name in ("hann1024.mem", "twiddle1024.mem"):
 chain_sources=['rtl/history_recorder.sv','rtl/ddr3_burst_bridge.sv','rtl/recorder_ddr3.sv',
                'rtl/spectrum_core.sv','rtl/logic_spectrum.sv','tb/tb_history_dsp.sv']
 if shutil.which(os.environ.get('IVERILOG','iverilog')):
-    run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s','tb_history_dsp','-o',build/'chain_sim',*chain_sources])
-    chain_command=[os.environ.get('VVP','vvp'),build/'chain_sim']
+    run([os.environ.get('IVERILOG','iverilog'),'-g2012','-s','tb_history_dsp','-o',build/'chain_sim.vvp',*chain_sources])
+    chain_command=[os.environ.get('VVP','vvp'),build/'chain_sim.vvp']
 else:
     run([os.environ.get('VERILATOR','verilator'),'--binary','--timing','--language','1800-2012','-Wall',
          '-Wno-TIMESCALEMOD','-Wno-UNUSEDSIGNAL','-Wno-BLKSEQ','-Wno-PINCONNECTEMPTY','-Wno-SYNCASYNCNET',
-         '--top-module','tb_history_dsp','--Mdir',build/'chain_obj','-o',build/'chain_sim',*chain_sources])
-    chain_command=[build/'chain_sim']
+         '--top-module','tb_history_dsp','--Mdir',build/'chain_obj','-o',build/'chain_sim_verilator',*chain_sources])
+    chain_command=[build/'chain_sim_verilator']
 subprocess.run([str(a) for a in chain_command],cwd=build,check=True)
 from dsp_model import fixed
 trace=[line.split() for line in (build/'chain.txt').read_text().splitlines()]
