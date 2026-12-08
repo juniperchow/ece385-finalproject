@@ -22,12 +22,13 @@ module tb_panel_text;
  endtask
  initial begin
    repeat(3) @(negedge clk);rst=0;
-   convert();check_text(0,"LIVE");check_text(8+64,"0000000000");check_text(10,"00000");
+   convert();check_text(0,"LIVE  PEAK 00000 HZ");check_text(8+64,"0000000000");check_text(11,"00000");
    sample_count=1048576;drop_count=1;peak_hz=2500;history_frames=1024;view_index=1023;frozen=1;
-   convert();check_text(0,"PLAY");check_text(10,"02500");check_text(64+8,"0001048576");
+   convert();check_text(0,"PLAY  PEAK 02500 HZ");check_text(64+8,"0001048576");
    check_text(64+28,"0000000001");check_text(128+8,"1024");check_text(128+27,"1023");
    sample_count=32'hffffffff;drop_count=32'hffffffff;peak_hz=50000;
-   convert();check_text(64+8,"4294967295");check_text(64+28,"4294967295");check_text(10,"50000");
+   convert();check_text(64+8,"4294967295");check_text(64+28,"4294967295");check_text(0,"PLAY  PEAK 50000 HZ");
+   peak_hz=195;convert();check_text(0,"PLAY  PEAK 00195 HZ");
    frozen=0;freeze_pending=1;check_text(0,"WAIT");fault=1;check_text(0,"FAIL");
    $display("PASS status text: decimal range, peak, history, modes");$finish;
  end

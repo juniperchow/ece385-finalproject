@@ -50,7 +50,7 @@ module panel_text(input wire logic clk,rst,load,output logic ready,
    case(index[7:6])
      2'd0: begin
        character=ROW0[(63-integer'(col))*8 +:8];
-       if(col>=10&&col<15) character=8'h30+{4'b0,peak_bcd[(14-integer'(col))*4 +:4]};
+       if(col>=11&&col<16) character=8'h30+{4'b0,peak_bcd[(15-integer'(col))*4 +:4]};
        if(col<4) begin
          if(fault) character=FAIL_WORD[(3-integer'(col))*8 +:8];
          else if(frozen) character=PLAY_WORD[(3-integer'(col))*8 +:8];

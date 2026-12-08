@@ -179,3 +179,16 @@ file/directory collisions and stale executables when switching simulators.
 Icarus 13 passed `test_history.py --quick` (including Python FFT comparison) and
 `test_board.py`; the million-sample and full-board testbench configurations also
 elaborated. The full-capacity execution results above were obtained with Verilator.
+
+## December 8 peak-label correction
+
+Move the five peak-frequency digits one column right to match the text template.
+The previous overlay replaced the separating space and left a trailing zero
+(e.g. 195 Hz appeared as `PEAK001950 HZ`). This fixes display formatting only;
+FFT computation and frequency conversion are unchanged. The text test now checks
+complete labels, including spaces and units, at 0, 195, 2500 and 50000 Hz.
+
+For manual capture testing, `VIEW 0000` is the oldest retained frame. With a full
+1024-frame history, set SW1 through SW10 high for newest (`VIEW 1023`), keeping
+SW0 high to stay frozen. Browse the frozen history to locate sparse UART bursts;
+SW0 is a freeze control, not an edge-trigger arm control.
