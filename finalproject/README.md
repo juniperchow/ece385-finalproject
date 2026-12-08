@@ -1,18 +1,22 @@
 # Xilinx Spartan7 logic analyzer on RealDigital Urbana devboard
 
 Current board: **continuous 100 kS/s acquisition, 2 MiB circular DDR3 history,
-freeze/indexed playback, live FFT, and 720p waveform/spectrum with numeric status.**
+freeze/indexed playback, single-shot edge triggering, live FFT, and 720p waveform/spectrum with numeric status.**
 See [Board architecture, controls, verification, and demo](docs/BOARD.md) for IO pinouts and usage
 
 ```sh
 make test-history
+make test-trigger
 make test-board-system
 make synth-board
 make bitstream-board
 ```
 
 `make project-board` creates the Vivado 2022.2 GUI project. SW0 freezes/resumes;
-SW10:1 selects a retained frame while frozen. Hardware validation remains pending.
+SW10:1 selects a retained frame in manual PLAY. SW11 arms a single capture and
+SW12 selects falling/rising edge. Wait for ARMF/ARMR, apply the event, then inspect
+the automatically held TRIG frame. Trigger hardware validation requires a rebuilt
+bitstream; the prior live/freeze/playback checks passed on the user's board.
 
 # Sample capture subsystem 
 

@@ -1,13 +1,16 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_recorder_ddr3;
- parameter integer RING_BITS=20,SAMPLE_DIV=32;
+ parameter integer RING_BITS=20,SAMPLE_DIV=32,TRIGGER_TEST=0;
+ localparam integer UART_BIT_CYCLES=(SAMPLE_DIV*100000+4800)/9600;
  localparam integer CAPACITY=1<<RING_BITS;
  logic sys_clk=0,ui_clk=0;
  always #5 sys_clk=~sys_clk;
  always #3 ui_clk=~ui_clk;
  logic arst=1,init_calib_complete=0,probe_async=0,freeze=0;
  logic [9:0] play_index=0;
+ logic trigger_mode=0,trigger_rising=0,manual_probe=1;
+ wire trigger_armed,trigger_captured,trigger_edge_rising;
  logic want_frames=0;
  wire frame_ready,frame_busy,frozen,fault,sample_valid,sample_last;
  wire frame_start;
@@ -27,6 +30,8 @@ module tb_recorder_ddr3;
  logic app_rd_data_valid=0,app_rd_data_end=0;
  recorder_ddr3 #(.RING_BITS(RING_BITS),.SAMPLE_DIV(SAMPLE_DIV)) dut(.*);
  logic expected[0:CAPACITY+32767];
+ logic uart_expected[0:1023];
+ integer uart_base=-1;
  logic [127:0] memory[0:CAPACITY/8-1];
  logic [127:0] write_buffer;
  integer wbeats=0, writes=0, reads=0, received=0, frames=0;
@@ -95,12 +100,16 @@ module tb_recorder_ddr3;
      if(!dut.history.running) last_accept=0;
      if(dut.history.accept) begin
        if(last_accept!=0 && cycle-last_accept!=SAMPLE_DIV) $fatal(1,"sampling cadence gap");
-       expected[captured]=input_history[1];captured=captured+1;last_accept=cycle;
+       expected[captured]=input_history[1];
+       if(uart_base>=0&&captured>=uart_base&&captured<uart_base+1024 &&
+          input_history[1]!==uart_expected[captured-uart_base])
+         $fatal(1,"UART golden mismatch sample %0d",captured-uart_base);
+       captured=captured+1;last_accept=cycle;
      end
      input_history={input_history[0],probe_async};
      if(frame_start&&frame_ready) begin
        stream_pos=0;
-       if(frozen) stream_base=((writes/128>CAPACITY/1024)?(writes/128-CAPACITY/1024):0)*1024+
+       if(frozen&&!trigger_captured) stream_base=((writes/128>CAPACITY/1024)?(writes/128-CAPACITY/1024):0)*1024+
                               ((integer'(play_index)<integer'(history_frames))?integer'(play_index):integer'(history_frames)-1)*1024;
        else stream_base=(writes/128-1)*1024;
      end
@@ -116,10 +125,10 @@ module tb_recorder_ddr3;
  logic [31:0] stimulus=32'h7385abcd;
  always @(negedge sys_clk) begin
    stimulus={stimulus[30:0],stimulus[31]^stimulus[21]^stimulus[1]^stimulus[0]};
-   probe_async=stimulus[0];sample_ready=!hold_sink&&(stimulus[4]||stimulus[9]);
+   probe_async=TRIGGER_TEST!=0 ? manual_probe : stimulus[0];sample_ready=!hold_sink&&(stimulus[4]||stimulus[9]);
  end
  task automatic reset_all;
-   @(negedge sys_clk); arst=1;init_calib_complete=0;want_frames=0;freeze=0;
+   @(negedge sys_clk); arst=1;init_calib_complete=0;want_frames=0;freeze=0;trigger_mode=0;trigger_rising=0;
    repeat(12) @(negedge sys_clk);arst=0;
    repeat(20) @(negedge sys_clk);
  endtask
@@ -131,8 +140,25 @@ module tb_recorder_ddr3;
      wait(frames>before_frames);@(negedge sys_clk);
    end
  endtask
+ task automatic uart_u;
+   // Start bit, 0x55 LSB first, stop bit. Half-cycle offset avoids DUT clock races.
+   for(integer bit_index=0;bit_index<10;bit_index=bit_index+1) begin
+     @(negedge sys_clk);#1;manual_probe=(bit_index%2)!=0;
+     repeat(UART_BIT_CYCLES-1) @(negedge sys_clk);
+   end
+   @(negedge sys_clk);#1;manual_probe=1;
+ endtask
+ task automatic settle_input(input logic value);
+   @(negedge sys_clk);#1;manual_probe=value;
+   repeat(12) @(negedge sys_clk);
+ endtask
+ task automatic check_held(input integer count_value);
+   repeat(150) @(negedge sys_clk);
+   if(sample_count!=32'(count_value)||fault||drop_count!=0)
+     $fatal(1,"held/armed acquisition changed count or faulted");
+ endtask
  integer saved_count;
- initial begin
+ initial if(TRIGGER_TEST==0) begin
    reset_all();
    repeat(100) @(negedge sys_clk);
    if(sample_count!=0) $fatal(1,"calibration gating");
@@ -174,6 +200,69 @@ module tb_recorder_ddr3;
    wait(frames>=1);
    inject_error=1;wait(fault);
    $display("PASS resume, transaction reset, forced overflow, reset recovery, malformed DDR read");
+   $finish;
+ end
+ integer before_shot;
+ initial if(TRIGGER_TEST!=0) begin
+   $readmemh("build/trigger/uart.mem",uart_expected);
+   reset_all();settle_input(0);trigger_mode=1;init_calib_complete=1;
+   wait(trigger_armed);check_held(0);
+   // Arming on low is not a falling edge; the opposite edge must not fire.
+   settle_input(1);check_held(0);
+   if(!trigger_armed||trigger_edge_rising) $fatal(1,"false falling trigger");
+   uart_base=0;uart_u();wait(trigger_captured&&frozen);
+   if(sample_count!=1024||writes!=128||history_frames!=1) $fatal(1,"first shot length/drain");
+   view(0);settle_input(0);settle_input(1);check_held(1024);
+   if(!trigger_captured) $fatal(1,"single shot rearmed itself");
+   $display("PASS falling-edge UART: idle/opposite edge ignored, 1024 Python samples, DDR readback, sticky hold");
+
+   // Keep the captured history while switching polarity and rearming.
+   @(negedge sys_clk);freeze=1;trigger_mode=0;uart_base=-1;
+   repeat(20) @(negedge sys_clk);
+   trigger_rising=1;trigger_mode=1;freeze=0;
+   wait(trigger_armed);check_held(1024);
+   settle_input(0);check_held(1024);
+   if(!trigger_armed||!trigger_edge_rising) $fatal(1,"false rising trigger");
+   // Changing the selector after arm does not change the latched polarity.
+   trigger_rising=0;settle_input(1);wait(trigger_captured&&frozen);
+   if(sample_count!=2048||writes!=256) $fatal(1,"rising shot length");
+   view(0);if(view_index!=1) $fatal(1,"trigger must auto-select newest, not selector zero");
+   $display("PASS rising edge, polarity latched at arm, rearm and automatic newest selection");
+
+   // Cancel armed wait, resume normal live capture, then arm mid-frame.
+   @(negedge sys_clk);freeze=1;trigger_mode=0;repeat(20) @(negedge sys_clk);
+   freeze=0;trigger_mode=1;wait(trigger_armed);
+   @(negedge sys_clk);trigger_mode=0;freeze=1;wait(frozen);check_held(2048);
+   view(0);if(view_index!=0) $fatal(1,"manual oldest selection after trigger");
+   freeze=0;wait(sample_count>=2085);
+   @(negedge sys_clk);trigger_mode=1;wait(trigger_armed);
+   if(sample_count!=3072||writes!=384) $fatal(1,"arm failed to finish/drain live frame");
+   // Fill and wrap the small ring. Hold DDR once: capture must not announce
+   // completion until every accepted sample has reached the memory model.
+   for(integer shot=0;shot<5;shot=shot+1) begin
+     before_shot=integer'(sample_count);uart_base=before_shot;
+     if(shot==0) block_memory=1;
+     uart_u();wait(sample_count==32'(before_shot+1024));
+     if(shot==0) begin
+       repeat(100) @(negedge sys_clk);
+       if(trigger_captured||frozen) $fatal(1,"capture published before DDR drain");
+       block_memory=0;
+     end
+     wait(trigger_captured&&frozen);view(0);
+     if(history_frames!=4||view_index!=3||writes*8!=integer'(sample_count))
+       $fatal(1,"trigger wrap or auto-view failed");
+     check_held(before_shot+1024);
+     @(negedge sys_clk);freeze=1;trigger_mode=0;repeat(20) @(negedge sys_clk);
+     freeze=0;trigger_mode=1;wait(trigger_armed);
+   end
+   $display("PASS arm mid-frame, cancel/manual playback/resume, five shots across ring wrap, DDR stalls");
+   // Reset while waiting and again with a partial triggered frame in flight.
+   uart_base=-1;reset_all();settle_input(1);trigger_mode=1;init_calib_complete=1;
+   wait(trigger_armed);settle_input(0);wait(sample_count>=16);
+   reset_all();settle_input(1);trigger_mode=1;init_calib_complete=1;
+   wait(trigger_armed);check_held(0);
+   if(history_frames!=0||frozen||trigger_captured) $fatal(1,"trigger reset recovery");
+   $display("PASS reset armed and mid-shot; trigger tests SAMPLE_DIV=%0d",SAMPLE_DIV);
    $finish;
  end
  initial begin #200000000000; $fatal(1,"timeout");end

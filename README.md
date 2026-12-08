@@ -12,3 +12,8 @@ AI chatgpt codex version xxxx: testbench verification, debugging assistance
 
 December 6: continuous 100 kS/s recording, 2 MiB DDR3 history, freeze/playback switches,
 and numeric HDMI status. See the board guide above for the 3–4 minute demo plan.
+
+December 8: SW11 arms a single edge-triggered capture; SW12 selects falling/rising.
+The board automatically holds the new 1024-sample DDR frame as TRIG.
+See [trigger controls and hardware test](finalproject/docs/BOARD.md#single-shot-uart-hardware-test).
+Run `make test-trigger` and rebuild the bitstream before testing.

@@ -7,7 +7,7 @@ foreach led_port {LED[0] LED[1] LED[2] LED[3]} led_pin {C13 C14 D14 D15} {
   error "Board constraints missing or incorrect: $led_port must use $led_pin / LVCMOS33. Check board_720p.xdc and rebuild."
  }
 }
-foreach switch_port {SW[0] SW[1] SW[2] SW[3] SW[4] SW[5] SW[6] SW[7] SW[8] SW[9] SW[10]} switch_pin {G1 F2 F1 E2 E1 D2 D1 C2 B2 A4 A5} {
+foreach switch_port {SW[0] SW[1] SW[2] SW[3] SW[4] SW[5] SW[6] SW[7] SW[8] SW[9] SW[10] SW[11] SW[12]} switch_pin {G1 F2 F1 E2 E1 D2 D1 C2 B2 A4 A5 A6 C7} {
  set switch_object [get_ports -quiet $switch_port]
  if {[llength $switch_object] != 1} {error "Missing board port $switch_port"}
  if {[get_property PACKAGE_PIN $switch_object] ne $switch_pin || [get_property IOSTANDARD $switch_object] ne "LVCMOS25"} {

@@ -4,7 +4,7 @@ module tb_panel_text;
  logic clk,rst=1,load=0,ready;
  initial begin clk=0;forever #5 clk=~clk;end
  logic [7:0] index=0,character;
- logic frozen=0,freeze_pending=0,fault=0;
+ logic frozen=0,freeze_pending=0,fault=0,armed=0,triggered=0,rising=0;
  logic [31:0] sample_count=0,drop_count=0;
  logic [25:0] peak_hz=0;
  logic [10:0] history_frames=0;
@@ -29,7 +29,8 @@ module tb_panel_text;
    sample_count=32'hffffffff;drop_count=32'hffffffff;peak_hz=50000;
    convert();check_text(64+8,"4294967295");check_text(64+28,"4294967295");check_text(0,"PLAY  PEAK 50000 HZ");
    peak_hz=195;convert();check_text(0,"PLAY  PEAK 00195 HZ");
-   frozen=0;freeze_pending=1;check_text(0,"WAIT");fault=1;check_text(0,"FAIL");
+   frozen=0;freeze_pending=1;check_text(0,"WAIT");armed=1;check_text(0,"ARMF");rising=1;check_text(0,"ARMR");
+   armed=0;triggered=1;check_text(0,"TRIG");fault=1;check_text(0,"FAIL");
    $display("PASS status text: decimal range, peak, history, modes");$finish;
  end
  initial begin #100000;$fatal(1,"panel timeout");end

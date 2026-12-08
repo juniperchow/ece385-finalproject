@@ -41,6 +41,10 @@ bitstream-board:
 test-history:
 	$(PYTHON) scripts/test_history.py
 
+.PHONY: test-trigger
+test-trigger:
+	$(PYTHON) scripts/test_trigger.py
+
 .PHONY: test-board-system
 test-board-system: test-board
 	$(PYTHON) scripts/test_board_system.py

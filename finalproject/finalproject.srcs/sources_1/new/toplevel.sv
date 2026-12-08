@@ -2,7 +2,7 @@
 // Physical Urbana top. DDR3/clock pins come from the checked-in MIG configuration.
 module mb_hdmi_top(
  input wire logic Clk,reset_rtl_0,probe_async,sys_clk_p,sys_clk_n,
- input wire logic [10:0] SW,
+ input wire logic [12:0] SW,
  inout wire [15:0] ddr3_dq,
  inout wire [1:0] ddr3_dqs_n,ddr3_dqs_p,
  output wire [12:0] ddr3_addr,
@@ -50,9 +50,11 @@ module mb_hdmi_top(
    .app_wdf_end(app_wdf_end),.app_wdf_rdy(app_wdf_rdy),.app_rd_data(app_rd_data),
    .app_rd_data_valid(app_rd_data_valid),.app_rd_data_end(app_rd_data_end),
    .app_sr_req(1'b0),.app_ref_req(1'b0),.app_zq_req(1'b0),.app_sr_active(),.app_ref_ack(),.app_zq_ack());
- wire [10:0] switches;
+ wire [12:0] switches;
  panel_controls controls(.clk(sys_clk100),.rst(sr[1]),.switches_async(SW),.switches(switches));
- logic start,publish;
+ wire start;
+ logic publish;
+ wire trigger_armed,trigger_captured,trigger_edge_rising;
  wire frame_ready,frozen;
  wire [31:0] recorded_samples,dropped_samples;
  wire [10:0] history_frames;
@@ -68,6 +70,8 @@ module mb_hdmi_top(
  recorder_ddr3 acquisition(
    .sys_clk(sys_clk100),.ui_clk(ui_clk),.arst(system_arst),.init_calib_complete(calibrated),
    .probe_async(probe_async),.frame_start(start),.frame_ready(frame_ready),.frame_busy(cap_busy),
+   .trigger_mode(switches[11]),.trigger_rising(switches[12]),
+   .trigger_armed(trigger_armed),.trigger_captured(trigger_captured),.trigger_edge_rising(trigger_edge_rising),
    .freeze(switches[0]),.play_index(switches[10:1]),.frozen(frozen),.fault(cap_error),
    .sample_count(recorded_samples),.drop_count(dropped_samples),.history_frames(history_frames),.view_index(view_index),
    .sample_valid(valid),.sample_last(last),.sample_data(data),.sample_ready(ready),
@@ -80,45 +84,53 @@ module mb_hdmi_top(
    .spectrum_last(spec_last),.spectrum_ready(1'b1),.spectrum_bin(spec_bin),
    .spectrum_re(),.spectrum_im(),.spectrum_power(spec_power),.peak_valid(dsp_done),
    .peak_bin(peak_bin),.peak_hz(peak_hz),.peak_power());
- typedef enum logic [2:0] {IDLE,RUN,CLEAR,FORMAT,META,WAIT_PUBLISH,WAIT_DISPLAY} control_t;
+ typedef enum logic [2:0] {IDLE,REQUEST,RUN,CLEAR,FORMAT,META,WAIT_PUBLISH,WAIT_DISPLAY} control_t;
  control_t control;
+ // Hold the request until accepted: frame_ready may fall while writes are scheduled.
+ assign start=control==REQUEST;
  logic [9:0] wave_index;
  logic [10:0] clear_index;
  logic [7:0] text_index;
- logic completion_led,view_frozen;
+ logic completion_led,view_frozen,view_triggered;
  logic [31:0] shown_count,shown_drop;
  logic [25:0] shown_peak;
  logic [10:0] shown_history;
  logic [9:0] shown_view;
- logic shown_frozen,shown_pending,shown_fault;
+ logic shown_frozen,shown_pending,shown_fault,shown_armed,shown_triggered,shown_rising;
  wire [7:0] text_character;
  logic text_load;
  wire text_ready;
  panel_text text_builder(.clk(sys_clk100),.rst(sr[1]),.load(text_load),.ready(text_ready),.index(text_index),.frozen(shown_frozen),.freeze_pending(shown_pending),
+   .armed(shown_armed),.triggered(shown_triggered),.rising(shown_rising),
    .fault(shown_fault),.sample_count(shown_count),.drop_count(shown_drop),.peak_hz(shown_peak),
    .history_frames(shown_history),.view_index(shown_view),.character(text_character));
  always_ff @(posedge sys_clk100) begin
    if(sr[1]) begin
-     control<=IDLE;start<=0;publish<=0;text_load<=0;wave_index<=0;completion_led<=0;
+     control<=IDLE;publish<=0;text_load<=0;wave_index<=0;completion_led<=0;
      text_index<=0;clear_index<=0;view_frozen<=0;shown_count<=0;shown_drop<=0;
-     shown_peak<=0;shown_history<=0;shown_view<=0;shown_frozen<=0;shown_pending<=0;shown_fault<=0;
+     shown_peak<=0;shown_history<=0;shown_view<=0;shown_frozen<=0;shown_pending<=0;shown_fault<=0;view_triggered<=0;shown_armed<=0;shown_triggered<=0;shown_rising<=0;
    end else begin
-     start<=0;publish<=0;text_load<=0;
-     if(start&&frame_ready) view_frozen<=frozen;
+     publish<=0;text_load<=0;
+     if(start&&frame_ready) begin view_frozen<=frozen;view_triggered<=trigger_captured&&frozen;end
      if(valid&&ready) wave_index<=wave_index+1'b1;
-     if((control==RUN&&dsp_done)||((control==RUN||control==IDLE)&&(cap_error||dsp_error)&&snapshot_ready)) begin
+     if((control==RUN&&dsp_done)||((control==RUN||control==REQUEST||control==IDLE)&&(cap_error||dsp_error)&&snapshot_ready)
+         ||(control==IDLE&&snapshot_ready&&trigger_armed&&history_frames==0)) begin
        shown_count<=recorded_samples;shown_drop<=dropped_samples;shown_peak<=peak_hz;
        shown_history<=history_frames;shown_view<=view_index;
-       shown_frozen<=view_frozen;shown_pending<=switches[0]&&!view_frozen;
+       shown_frozen<=view_frozen;shown_pending<=(switches[0]&&!view_frozen)||(switches[11]&&!trigger_armed&&!trigger_captured);
+       shown_armed<=trigger_armed;shown_rising<=trigger_edge_rising;
+       shown_triggered<=view_triggered&&trigger_captured;
        shown_fault<=cap_error||dsp_error;text_index<=0;text_load<=1;
      end
      case(control)
        IDLE: if(snapshot_ready) begin
-         if(cap_error||dsp_error) begin clear_index<=0;control<=CLEAR;end
+         if(cap_error||dsp_error||(trigger_armed&&history_frames==0)) begin clear_index<=0;control<=CLEAR;end
          else if(cal_sync[1]&&frame_ready&&!dsp_busy) begin
-           start<=1;wave_index<=0;control<=RUN;
+           wave_index<=0;control<=REQUEST;
          end
        end
+       REQUEST: if(cap_error||dsp_error) begin clear_index<=0;control<=CLEAR;end
+                else if(frame_ready) control<=RUN;
        RUN: if(cap_error||dsp_error) begin clear_index<=0;control<=CLEAR;end
             else if(dsp_done) begin completion_led<=~completion_led;control<=FORMAT;end
        CLEAR: if(clear_index==1536) control<=FORMAT;else clear_index<=clear_index+1'b1;
@@ -187,6 +199,6 @@ module mb_hdmi_top(
    .aux0_din(4'b0),.aux1_din(4'b0),.aux2_din(4'b0),.ade(1'b0),
    .TMDS_CLK_P(hdmi_tmds_clk_p),.TMDS_CLK_N(hdmi_tmds_clk_n),
    .TMDS_DATA_P(hdmi_tmds_data_p),.TMDS_DATA_N(hdmi_tmds_data_n));
- assign LED={completion_led,(cal_sync[1]&&!frozen&&!cap_error),(cap_error||dsp_error),cal_sync[1]};
+ assign LED={completion_led,(cal_sync[1]&&!frozen&&!cap_error&&!trigger_armed),(cap_error||dsp_error),cal_sync[1]};
 endmodule
 `default_nettype wire

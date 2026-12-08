@@ -22,6 +22,13 @@ source='`timescale 1ns/1ps\n'+source
 (build/'functional_ips.sv').write_text(source)
 for name in ('hann1024.mem','twiddle1024.mem','font8x16.mem'):
     shutil.copyfile(root/'rtl/mem'/name,build/name)
+# Independent expected peak for the single 9600-baud U captured by the top.
+from dsp_model import fixed
+bits=[0]+[(0x55>>bit)&1 for bit in range(8)]+[1]
+samples=[16384 if bits[min(k*1000//10417,9)] else -16384 for k in range(1024)]
+bins=fixed(samples)
+peak=max(range(1,513),key=lambda k:bins[k][0]**2+bins[k][1]**2)
+(build/'trigger_peak.mem').write_text(f'{(peak*100000+512)//1024:07x}\n')
 modules=['history_recorder','recorder_ddr3','panel_controls','panel_text','panel_font',
          'ddr3_burst_bridge','spectrum_core','logic_spectrum','display_snapshot','ddr_ref_clock','vga_controller_720p']
 sources=[build/'functional_ips.sv',*[root/f'rtl/{s}.sv' for s in modules],

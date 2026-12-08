@@ -5,6 +5,9 @@ module history_recorder #(
  parameter integer SAMPLE_DIV=1000, RING_BITS=20
 )(
  input wire logic clk,rst,enable,probe_async,freeze,
+ input wire logic trigger_mode,trigger_rising,
+ output wire logic trigger_armed,trigger_captured,
+ output logic trigger_edge_rising,
  input wire logic [9:0] play_index,
  input wire logic frame_start,
  output wire logic frame_ready,
@@ -28,10 +31,26 @@ module history_recorder #(
  (* ASYNC_REG="TRUE", SHREG_EXTRACT="NO" *) logic [1:0] probe_sync;
  always_ff @(posedge clk) if(rst) probe_sync<=0;else probe_sync<={probe_sync[0],probe_async};
  logic [DIV_BITS-1:0] divider;
+ // Single shot: finish/drain the live frame, wait for an edge, then record a
+ // fresh aligned frame. Waiting introduces an intentional acquisition gap;
+ // sample_count counts accepted samples, not elapsed wall-clock time.
+ typedef enum logic [2:0] {T_OFF,T_PREP,T_ARMED,T_CAPTURE,T_DRAIN,T_HOLD} trigger_t;
+ trigger_t trigger_state;
+ logic probe_previous;
+ wire trigger_request=trigger_mode&&!freeze;
+ wire edge_match=trigger_edge_rising ? (!probe_previous&&probe_sync[1])
+                                      : (probe_previous&&!probe_sync[1]);
+ wire fire=enable&&!fault&&trigger_request&&trigger_state==T_ARMED&&edge_match;
+ assign trigger_armed=trigger_request&&trigger_state==T_ARMED&&!fault;
+ assign trigger_captured=trigger_request&&trigger_state==T_HOLD&&!fault;
  logic [11:0] fifo_wr,fifo_rd;
  wire [11:0] used=fifo_wr-fifo_rd;
- wire running=enable&&!fault&&!frozen&&(!freeze||sample_count[9:0]!=0);
- wire tick=running&&divider==DIV_BITS'(SAMPLE_DIV-1);
+ wire running=enable&&!fault&&(trigger_request ?
+       (trigger_state==T_CAPTURE ||
+       ((trigger_state==T_OFF||trigger_state==T_PREP)&&sample_count[9:0]!=0)) :
+       (!frozen&&(!freeze||sample_count[9:0]!=0)));
+ // The detected edge is sample zero. Remaining samples retain SAMPLE_DIV cadence.
+ wire tick=fire||(running&&divider==DIV_BITS'(SAMPLE_DIV-1));
  wire accept=tick&&used<12'd2048;
  (* ram_style="block" *) logic [15:0] fifo[0:2047];
  logic [15:0] fifo_q;
@@ -63,20 +82,35 @@ module history_recorder #(
      divider<=0;fifo_wr<=0;fifo_rd<=0;state<=IDLE;payload<=0;read_payload<=0;
      lane<=0;read_lane<=0;read_burst<=0;write_address<=0;read_base<=0;next_frame<=0;
      frame_busy<=0;frozen<=0;fault<=0;sample_count<=0;drop_count<=0;history_frames<=0;view_index<=0;
+     trigger_state<=T_OFF;trigger_edge_rising<=0;probe_previous<=0;
    end else begin
+     probe_previous<=probe_sync[1];
+     if(!trigger_request) trigger_state<=T_OFF;
+     else if(enable&&!fault) case(trigger_state)
+       T_OFF: begin trigger_edge_rising<=trigger_rising;trigger_state<=T_PREP;end
+       T_PREP: if(sample_count[9:0]==0&&used==0&&state==IDLE) trigger_state<=T_ARMED;
+       T_ARMED: if(fire) trigger_state<=T_CAPTURE;
+       T_CAPTURE: if(accept&&sample_count[9:0]==1023) trigger_state<=T_DRAIN;
+       T_DRAIN: if(used==0&&state==IDLE) trigger_state<=T_HOLD;
+       T_HOLD: trigger_state<=T_HOLD;
+       default: trigger_state<=T_OFF;
+     endcase
      if(!running||tick) divider<=0;else divider<=divider+1'b1;
      if(accept) begin fifo_wr<=fifo_wr+1'b1;sample_count<=sample_count+1'b1;end
      // Stop on the first lost sample; never present subsequent data as contiguous.
      if(tick&&used==2048) begin drop_count<=drop_count+1'b1;fault<=1;end
-     if(freeze&&sample_count[9:0]==0&&used==0&&state==IDLE) frozen<=1;
-     if(!freeze&&!frame_busy&&state==IDLE) frozen<=0;
+     if(trigger_request) frozen<=trigger_state==T_HOLD;
+     else begin
+       if(freeze&&sample_count[9:0]==0&&used==0&&state==IDLE) frozen<=1;
+       if(!freeze&&!frame_busy&&state==IDLE) frozen<=0;
+     end
      case(state)
        IDLE: begin
          if(frame_start&&frame_ready) begin
            frame_busy<=1;read_burst<=0;
-           read_base<=frozen ? {((RING_BITS-10)'(oldest+ (RING_BITS-10)'(selected))),10'b0}
+           read_base<=frozen&&!trigger_captured ? {((RING_BITS-10)'(oldest+ (RING_BITS-10)'(selected))),10'b0}
                              : {((RING_BITS-10)'(next_frame-1'b1)),10'b0};
-           view_index<=frozen ? selected : 10'(history_frames-1'b1);
+           view_index<=frozen&&!trigger_captured ? selected : 10'(history_frames-1'b1);
          end
          // Request acceptance and writer scheduling must not coincide: read_base is registered.
          if(!(frame_start&&frame_ready)) begin

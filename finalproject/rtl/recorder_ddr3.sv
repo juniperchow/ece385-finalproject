@@ -1,6 +1,8 @@
 `default_nettype none
 module recorder_ddr3 #(parameter integer SAMPLE_DIV=1000,RING_BITS=20)(
  input wire logic sys_clk,ui_clk,arst,init_calib_complete,probe_async,freeze,
+ input wire logic trigger_mode,trigger_rising,
+ output wire logic trigger_armed,trigger_captured,trigger_edge_rising,
  input wire logic [9:0] play_index,
  input wire logic frame_start,
  output wire logic frame_ready,frame_busy,frozen,fault,
@@ -32,6 +34,8 @@ module recorder_ddr3 #(parameter integer SAMPLE_DIV=1000,RING_BITS=20)(
  history_recorder #(.SAMPLE_DIV(SAMPLE_DIV),.RING_BITS(RING_BITS)) history(
  .clk(sys_clk),.rst(reset_pipe[1]),.enable(cal_sync[1]),.probe_async(probe_async),
  .freeze(freeze),.play_index(play_index),.frame_start(frame_start),.frame_ready(frame_ready),
+ .trigger_mode(trigger_mode),.trigger_rising(trigger_rising),.trigger_armed(trigger_armed),
+ .trigger_captured(trigger_captured),.trigger_edge_rising(trigger_edge_rising),
  .frame_busy(frame_busy),.frozen(frozen),.fault(fault),.sample_count(sample_count),.drop_count(drop_count),
  .history_frames(history_frames),.view_index(view_index),.sample_valid(sample_valid),
  .sample_last(sample_last),.sample_data(sample_data),.sample_ready(sample_ready),

@@ -19,7 +19,8 @@ module tb_history_dsp;
  wire frame_ready,frame_busy,frozen,fault,sample_valid,sample_last,sample_ready,dsp_busy,dsp_error;
  wire [15:0] sample_data;
  wire [31:0] sample_count,drop_count;
- recorder_ddr3 #(.SAMPLE_DIV(32),.RING_BITS(12)) acquisition(.*,
+ recorder_ddr3 #(.SAMPLE_DIV(32),.RING_BITS(12)) acquisition(.*, .trigger_mode(1'b0),.trigger_rising(1'b0),
+   .trigger_armed(),.trigger_captured(),.trigger_edge_rising(),
    .freeze(1'b0),.play_index(10'b0),.frame_start(start),.history_frames(),.view_index());
  logic_spectrum dsp(.clk(sys_clk),.rst(arst),.sample_valid(sample_valid),.sample_last(sample_last),
    .sample_data(sample_data),.sample_ready(sample_ready),.busy(dsp_busy),.error(dsp_error),

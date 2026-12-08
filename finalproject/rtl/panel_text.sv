@@ -2,7 +2,7 @@
 // ASCII for a 64-column, four-row status panel. Values latched by the caller.
 module panel_text(input wire logic clk,rst,load,output logic ready,
  input wire logic [7:0] index,
- input wire logic frozen,freeze_pending,fault,
+ input wire logic frozen,freeze_pending,fault,armed,triggered,rising,
  input wire logic [31:0] sample_count,drop_count,
  input wire logic [25:0] peak_hz,
  input wire logic [10:0] history_frames,
@@ -40,11 +40,11 @@ module panel_text(input wire logic clk,rst,load,output logic ready,
    end
  end
  wire [5:0] col=index[5:0];
- localparam logic [511:0] ROW0="LIVE  PEAK 00000 HZ   FS 100000 HZ   FFT 1024                   ";
+ localparam logic [511:0] ROW0="LIVE  PEAK 00000 HZ   FS 100000 HZ   FFT 1024 SW11 ARM SW12 EDGE";
  localparam logic [511:0] ROW1="SAMPLES 0000000000  DROPPED 0000000000                          ";
  localparam logic [511:0] ROW2="HISTORY 0000 FRAMES   VIEW 0000   SW0 FREEZE SW10:1 SELECT      ";
  localparam logic [511:0] ROW3="0 HZ                                                       50KHZ";
- localparam logic [31:0] FAIL_WORD="FAIL",PLAY_WORD="PLAY",WAIT_WORD="WAIT";
+ localparam logic [31:0] FAIL_WORD="FAIL",PLAY_WORD="PLAY",WAIT_WORD="WAIT",ARM_F="ARMF",ARM_R="ARMR",TRIG_WORD="TRIG";
  always_comb begin
    character=8'h20;
    case(index[7:6])
@@ -53,6 +53,8 @@ module panel_text(input wire logic clk,rst,load,output logic ready,
        if(col>=11&&col<16) character=8'h30+{4'b0,peak_bcd[(15-integer'(col))*4 +:4]};
        if(col<4) begin
          if(fault) character=FAIL_WORD[(3-integer'(col))*8 +:8];
+         else if(armed) character=rising ? ARM_R[(3-integer'(col))*8 +:8] : ARM_F[(3-integer'(col))*8 +:8];
+         else if(triggered) character=TRIG_WORD[(3-integer'(col))*8 +:8];
          else if(frozen) character=PLAY_WORD[(3-integer'(col))*8 +:8];
          else if(freeze_pending) character=WAIT_WORD[(3-integer'(col))*8 +:8];
        end

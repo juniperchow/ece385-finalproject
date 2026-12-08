@@ -1,9 +1,11 @@
-# Urbana continuous DDR3 analyzer — December 6, 2026
+# Urbana DDR3 analyzer — December 8, 2026
 
 ## Current behavior
 
 The physical top `mb_hdmi_top` continuously samples one digital probe at 100 kS/s
-while DDR3 writes, readback, FFT processing, and 720p display updates proceed.
+with SW0 and SW11 low while DDR3 writes, readback, FFT processing, and 720p
+display updates proceed. SW11 adds a single-shot, edge-triggered capture mode.
+The trigger frame is automatically selected and held for inspection.
 The old stop/capture/transfer controller is retained for its standalone tests but
 is no longer the board acquisition path.
 
@@ -33,6 +35,7 @@ From `finalproject/`, with Python 3 and Icarus Verilog or Verilator 5+:
 
 ```sh
 make test-history       # million-sample ring, stalls/wrap/playback/errors, Python FFT comparison
+make test-trigger       # both edge polarities, UART golden samples, rearm/cancel/wrap/drain
 make test-board         # snapshot ownership, timing, controls/text, top port checks
 make test-board-system  # full custom toplevel with functional clock/native-UI substitutes
 make test-dsp           # existing independent numerical FFT regression
@@ -72,19 +75,23 @@ The build reports are under `build/board/`; do not program a timing-failing imag
 |---|---|
 | Probe: PMOD A JA1_P, FPGA F14 | 0–3.3 V digital input; connect common ground. Do not apply 5 V. |
 | BTN0, J2 | Active-high reset: clears counters/history validity and restarts MIG/application. |
-| SW0 = 0 | Live continuous recording; FFT/display use a recent complete DDR frame. |
-| SW0 = 1 | Finish the current 1024-sample capture frame, drain writes, then freeze. |
-| SW10:1 | Binary chronological playback index, SW1 is bit 0. 0 = oldest, 1023 = newest when full. Out-of-range indices clamp to newest available. |
+| SW0 = 0, SW11 = 0 | Live continuous recording; FFT/display use a recent complete DDR frame. |
+| SW0 = 1 | Cancel trigger mode; finish the current 1024-sample capture frame, drain writes, then freeze. |
+| SW10:1 | In manual PLAY mode: binary chronological playback index, SW1 is bit 0. 0 = oldest, 1023 = newest when full. Out-of-range indices clamp to newest available. |
+| SW11 = 1, SW0 = 0 | Arm one edge-triggered capture. Wait for ARMF/ARMR, then apply the event. TRIG automatically holds the new frame; SW10:1 is ignored in TRIG. Lower SW11 to return to live/rearm. |
+| SW12 | Edge polarity: 0 = falling (UART start bit), 1 = rising. Latched when arming; select before raising SW11. |
 | LED0 | DDR3 calibrated. |
 | LED1 | Sticky acquisition/DDR/DSP fault; reset to recover. |
-| LED2 | Acquisition enabled in live mode (may stay on while finishing a freeze request). |
+| LED2 | Acquisition enabled; off while armed or frozen, on while capturing/finishing a frame. |
 | LED3 | Toggles after each completed FFT; rapid flicker is normal. |
 
 Switches pass through two-flop synchronizers, then the entire vector must remain
 unchanged for 20 ms before it is applied. Selection is latched per read frame;
 changing switches never mixes two frames within one FFT. Freezing can take an
 additional capture-frame interval and outstanding memory-transfer time. The next
-published result identifies its mode: LIVE, WAIT (freeze requested), PLAY, or FAIL.
+published result identifies its mode: LIVE, WAIT (freeze/trigger preparation or
+post-trigger completion), ARMF/ARMR (waiting for falling/rising edge), TRIG (held
+trigger frame), PLAY (manual history), or FAIL.
 After resume, the ring resumes writing; frozen wall-clock time is not represented
 in the sample index (no timestamp storage). Reset first if a new independent recording
 is desired. Frozen frame selection is manual playback, not automatic scrolling.
@@ -100,7 +107,7 @@ Bar heights are coarse logarithmic power, not calibrated dB.
 
 The display selects recent frames at its own cadence. **Not every recorded frame
 is FFT-processed**, and this selection is not acquisition loss. The recorder keeps
-sampling independently. Status values and graph contents are published together
+sampling independently in LIVE mode. Status values and graph contents are published together
 in vertical blanking, so counters update at the display rate rather than every
 sample. SAMPLES counts accepted samples, including those still staged; HISTORY
 counts fully committed DDR frames. While replacing a full ring slot, HISTORY may
@@ -118,6 +125,12 @@ briefly be 1023; after a clean freeze it is 1024.
 | Committed frames | A slot becomes valid only after all 128 BL8 write responses; invalidate oldest before overwriting its first burst. |
 | Read protection | The active read frame is pinned until all 1024 samples are accepted. Slow consumers can eventually exhaust staging, but cannot silently tear a frame. |
 | Freeze | Sampling stops only on a 1024-sample boundary; frozen asserts after staging and outstanding writes drain. |
+| Trigger interface | `trigger_mode` and `trigger_rising` are synchronized system-clock controls; tie both low in continuous-only clients. Outputs `trigger_armed`, `trigger_captured`, and `trigger_edge_rising` report waiting, fully committed shot, and latched polarity. |
+| Single-shot trigger | System-domain edge detection uses the existing two-flop probe synchronizer. Finish/drain the live frame before arming; wait without sampling; edge becomes sample 0, followed by 1023 samples at the regular divider interval. No pre-trigger samples in this frame. |
+| Trigger ownership | Assert capture complete only after FIFO and DDR writes drain. Read the newest committed frame regardless of the playback selector; hold until cancel/reset. SW0 overrides trigger mode. |
+| Arm/cancel | SW11 is a debounced level; leave high to hold one capture, lower then raise to rearm. Polarity is latched at arm. Cancel during a shot returns to live, or finishes the partial frame before manual freeze if SW0 is high. |
+| Acquisition gaps | LIVE is continuous. Manual freeze and armed waiting pause acquisition; the sample counter contains no wall-clock gap timestamps. |
+| Frame request | The board holds frame_start until frame_ready accepts it, so concurrent DDR writer scheduling cannot lose a one-cycle read request. |
 | Overflow | The first unaccepted sample increments DROPPED to 1 and latches fault, stopping acquisition. It is an explicit stop-on-loss detector, not a counter of all samples after failure. |
 | Protocol fault | Malformed read responses stop the recorder. Reset is required; a failed transfer is not reported as a valid recording. |
 | Metadata CDC | ASCII status occupies hidden-bank cache addresses 1792..2047 and shares the waveform/spectrum publication handshake. No asynchronous counter bus goes directly to pixels. |
@@ -141,7 +154,7 @@ Reset or loss of clock lock resets MIG and the application together; custom-doma
 reset release is synchronized. Never independently reset a client with an old MIG
 transaction outstanding.
 
-Board XDC uses explicit pin statements, including all eleven switches and four
+Board XDC uses explicit pin statements, including all thirteen switches and four
 LEDs. General Tcl validation is in `check_board_constraints.tcl`, not inside XDC.
 The script checks actual port properties and CDC register collections after
 synthesis. CDC constraints bound bundled DDR payload paths and cut first-stage
@@ -192,3 +205,62 @@ For manual capture testing, `VIEW 0000` is the oldest retained frame. With a ful
 1024-frame history, set SW1 through SW10 high for newest (`VIEW 1023`), keeping
 SW0 high to stay frozen. Browse the frozen history to locate sparse UART bursts;
 SW0 is a freeze control, not an edge-trigger arm control.
+
+## Single-shot UART hardware test
+
+1. Pull the latest source and rebuild with `make bitstream-board` in Vivado 2022.2.
+   Program the newly generated bitstream; an older bitstream has no SW11/SW12 trigger.
+2. Keep the existing probe connection on F14. Set the transmitter to **9600 baud,
+   8 data bits, no parity, 1 stop bit** and leave it idle high. Sampling remains
+   100 kS/s: 10 microseconds/sample, roughly 10.4 samples/bit at 9600 baud. At
+   115200 baud the 8.68-microsecond bits are shorter than one sample; triggering
+   does not fix that undersampling. This feature is a waveform capture, not a UART decoder.
+3. Set SW0 low, SW11 low and SW12 low. Set SW1–SW10 anywhere (zero is convenient).
+   Raise SW11 and wait for **ARMF**. SAMPLES stops while waiting; LED0 stays on,
+   LED1 stays off, and LED2 turns off. The old graph may remain visible until the
+   new capture arrives. No timeout or automatic trigger is used.
+4. Send **one uppercase U**, without timing SW0. Expect **TRIG**, exactly 1024 new
+   accepted samples, DROPPED 0, and the newest frame automatically selected.
+   Its start-bit low begins at the left edge; alternating high/low bits occupy
+   roughly the first 104 samples, followed by idle high. The spectrum is for this
+   short burst and is not a baud-rate measurement. Graph and count remain stable
+   even if more characters arrive. DDR commit and the next display refresh add latency.
+5. Lower SW11, wait for LIVE, then raise it and wait for ARMF to capture another
+   character. Allow the switches to settle (20 ms) on each change. For rising-edge
+   testing, lower SW11, set SW12 high, then raise SW11 and wait for **ARMR**.
+   An idle-high UART must remain armed until a new low-to-high transition occurs.
+6. To browse the saved history without resuming acquisition, first raise SW0.
+   This changes TRIG to PLAY and enables SW1–SW10 selection. Lower SW11 while
+   SW0 remains high. Lower SW0 when ready to resume LIVE. Reset returns to the
+   mode selected by the physical switches; put SW11 low for normal startup.
+
+Report ARMF/ARMR -> TRIG, SAMPLES before/after the shot, DROPPED, the visible
+waveform, whether further input changes the held frame, and rearm/resume results.
+
+SW11 is A6 and SW12 is C7, both LVCMOS25, verified against the official
+[Urbana master constraints](https://www.realdigital.org/downloads/1f07b1146ec59e165634a5b6c782a17d.txt).
+No new clock domain, vendor IP, or MIG wiring is introduced. Post-trigger-only
+capture keeps each shot aligned to a DDR history frame, allowing the existing
+BL8 transfer, FFT framing, and display-bank CDC to remain in use.
+
+### Verification of the trigger change
+
+`test-trigger` uses the existing native-MIG model with independent system/UI
+clocks and randomized stalls. Python generates all 1024 expected samples for one
+9600-baud U; the bench checks the sample phase/cadence, every DDR write word and
+readback sample. Cases cover both polarities, static/opposite edges, latched
+polarity, no automatic retrigger, rearm, cancel, manual playback, arming mid-frame,
+ring wrap, delayed DDR commit, and reset while armed or capturing.
+
+The full custom-board simulation checks the ARMF/ARMR/TRIG display transitions,
+every displayed UART sample, FFT peak against Python, held-frame stability and
+return to LIVE. It also retains the existing manual playback and error-display
+checks. These use functional native-MIG and clock substitutes; Vivado 2022.2
+synthesis, timing and the new trigger behavior on physical hardware remain to be
+verified by rebuilding and running the test above.
+
+Local results for this change: `test-trigger` passed with Icarus 13 and Verilator
+5.38 at divisors 32 and 1000; `test-board` passed with Icarus; `test-board-system`
+passed with Verilator; full `test-history` passed with Verilator, including the
+1,048,576-sample ring and Python comparison of all 513 FFT bins. The quick history
+suite also passed with Icarus. No Vivado run was performed locally.
