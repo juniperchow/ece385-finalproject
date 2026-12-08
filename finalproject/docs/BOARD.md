@@ -34,7 +34,7 @@ From `finalproject/`, with Python 3 and Icarus Verilog or Verilator 5+:
 ```sh
 make test-history       # million-sample ring, stalls/wrap/playback/errors, Python FFT comparison
 make test-board         # snapshot ownership, timing, controls/text, top port checks
-make test-board-system  # full custom top with functional clock/native-UI substitutes
+make test-board-system  # full custom toplevel with functional clock/native-UI substitutes
 make test-dsp           # existing independent numerical FFT regression
 make synth-board       # Vivado 2022.2 synthesis, I/O checks, timing/CDC reports
 make bitstream-board   # regenerate project/IP, synthesize, place/route, bitstream
@@ -152,7 +152,7 @@ is required.
 Pin reference: [Real Digital Urbana master XDC](https://www.realdigital.org/downloads/1f07b1146ec59e165634a5b6c782a17d.txt).
 Clock reference: [AMD UG472](https://www.amd.com/content/dam/xilinx/support/documents/user_guides/ug472_7Series_Clocking.pdf).
 
-## Suggested 3–4 minute demonstration
+## Suggested 3–4 minute demo of main features. Demonstrates feature parity with the project proposal
 
 1. Start with SW0 down, selector zero, a safe 1 kHz square-wave input, and calibrated
    LED0. Explain the waveform, spectrum/harmonics, bin resolution, and zero drops.

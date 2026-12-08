@@ -1,8 +1,8 @@
-# Urbana logic analyzer
+# Xilinx Spartan7 logic analyzer on RealDigital Urbana devboard
 
 Current board: **continuous 100 kS/s acquisition, 2 MiB circular DDR3 history,
 freeze/indexed playback, live FFT, and 720p waveform/spectrum with numeric status.**
-See [Board architecture, controls, verification, and demo](docs/BOARD.md).
+See [Board architecture, controls, verification, and demo](docs/BOARD.md) for IO pinouts and usage
 
 ```sh
 make test-history
@@ -14,7 +14,7 @@ make bitstream-board
 `make project-board` creates the Vivado 2022.2 GUI project. SW0 freezes/resumes;
 SW10:1 selects a retained frame while frozen. Hardware validation remains pending.
 
-# Legacy capture subsystem reference
+# Sample capture subsystem 
 
 The following documents the original standalone capture block and its tests.
 The current board uses `recorder_ddr3` / `history_recorder` instead.
@@ -42,11 +42,11 @@ board acquisition path. FFT and HDMI are connected in the board top.
 From `finalproject/`, on Linux with Python 3 and Icarus Verilog or Verilator 5+:
 
 ```
-export PATH=$PATH:./tools/Xilinx/Vivado/2022.2/bin/
+export PATH=$PATH:./tools/Xilinx/Vivado/2022.2/bin/ 
 make test                 # Prefer Icarus if installed; otherwise Verilator
 make test-iverilog
 make test-verilator
-make synth-capture        # Teammate's Vivado machine; no GUI or HDMI IP required
+make synth-capture        # vivado 22.2 in path or /bin required, no HDMI IP required
 ```
 
 `python3 /path/to/finalproject/scripts/test_capture.py` also works from any directory.
@@ -87,6 +87,8 @@ must add a frame-ownership handshake with stable data and acknowledgment, or a
 proper dual-clock buffer; synchronizing individual multi-bit data wires is not sufficient.
 
 ## Verification and synthesis boundary
+
+AI (Codex version xxxxx) was used to assist in creating comprehensive testbench to validate correct behaviour before testing in hardware. This help speed up development significantly. 
 
 `scripts/capture_vectors.py` generates deterministic, run-length encoded vectors
 from a Python model with a list-backed frame and elapsed-time sampling schedule.
