@@ -45,6 +45,10 @@ test-history:
 test-trigger:
 	$(PYTHON) scripts/test_trigger.py
 
+.PHONY: test-demo
+test-demo:
+	$(PYTHON) scripts/test_demo_uart.py
+
 .PHONY: test-board-system
 test-board-system: test-board
 	$(PYTHON) scripts/test_board_system.py

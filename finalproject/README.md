@@ -118,3 +118,6 @@ BRAM is inferred and produces utilization, timing, and CDC reports. It does not
 produce a board bitstream or claim full-chip I/O timing closure. The original
 `finalproject.xpr` still has its pre-existing top-name mismatch and missing HDMI
 IP; this subsystem's batch flow does not depend on that project.
+
+Demo: [timed script, exact controls, UART stimulus, and TA questions](docs/DEMO.md).
+Run `python3 scripts/demo_uart.py --list` to find the external adapter.
