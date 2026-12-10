@@ -1,0 +1,42 @@
+digraph UrbanaAnalyzer { graph [rankdir=TB, compound=true, bgcolor="white", pad=0.3, nodesep=0.35, ranksep=0.7, fontname="Helvetica", labelloc=t, label="Urbana FPGA Logic Analyzer + FFT Spectrum Analysis"]; node [shape=box, style="rounded,filled", fillcolor="#eef4ff", color="#53739b", fontname="Helvetica", fontsize=11]; edge [color="#44546a", fontname="Helvetica", fontsize=9];
+probe [label="Digital probe\nPmod A pin 1 / F14\n3.3 V logic", fillcolor="#fff2cc"]; switches [label="SW0: freeze\nSW1-10: history index\nSW11: arm\nSW12: edge polarity", fillcolor="#fff2cc"]; reset [label="BTN0 + clock-lock / MIG reset\nShared reset; synchronized release", fillcolor="#fff2cc"];
+subgraph cluster_system { label="100 MHz system / DSP clock domain"; color="#9bb9df"; style=rounded;
+sync [label="Two-flop probe synchronizer"];
+controls [label="panel_controls\nSynchronize + debounce switches"];
+
+subgraph cluster_history {
+  label="history_recorder";
+  color="#c1d2e8";
+  capture [label="100 kS/s sampler\nContinuous LIVE or single-shot edge trigger\n1024 samples per frame"];
+  fifo [label="BRAM staging FIFO\n2048 x 16 bits / 4 KiB"];
+  writer [label="DDR write scheduler\nPack 8 samples per BL8 transfer\nCircular addresses + frame validity"];
+  reader [label="DDR frame reader\nLatest LIVE / selected PLAY / triggered frame\nProtect active frame from overwrite"];
+  arb [label="Memory request arbitration\nQueued writes have priority"];
+  capture -> fifo -> writer -> arb;
+  reader -> arb [label="read requests"];
+}
+
+controller [label="Top-level frame controller\nRead request / processing / publication"];
+dsp [label="logic_spectrum + spectrum_core\n0/1 -> signed fixed point\nMean removal -> Hann window\n1024-point radix-2 FFT\nPower + dominant-frequency detection"];
+text [label="panel_text\nMode, peak Hz, samples, drops\nHistory count + view index"];
+bridge [label="ddr3_burst_bridge\nRequest / response CDC handshake\nSystem side <-> MIG UI side", fillcolor="#e4d7f5"];
+
+sync -> capture;
+controls -> capture [style=dashed, label="freeze / arm / polarity"];
+controls -> reader [style=dashed, label="playback index"];
+controller -> reader [style=dashed, label="frame request"];
+arb -> bridge [label="read / write requests"];
+bridge -> reader [label="DDR read responses"];
+reader -> dsp [label="1024 samples\nready / valid / last"];
+dsp -> controller [style=dashed, label="FFT complete"];
+dsp -> text [label="peak Hz"];
+writer -> text [style=dashed, label="history status"];
+capture -> text [style=dashed, label="mode / counters"];
+}
+subgraph cluster_memory { label="MIG ui_clk domain + DDR PHY"; color="#c3a5d9"; style=rounded; mig [label="Xilinx MIG DDR3 controller\nNative 64-bit UI\nPhysical x16 DDR3 interface", fillcolor="#e4d7f5"]; ddr [shape=cylinder, label="External DDR3\n2 MiB circular recording region\n1,048,576 x 16-bit sample words\n1024 frames / about 10.49 s", fillcolor="#f3eafa"]; mig -> ddr [dir=both, label="physical DDR3 interface"]; }
+snapshot [label="display_snapshot\nDouble-buffered dual-clock BRAM\nWaveform + spectrum heights + ASCII\nPublish / acknowledge CDC\nBank swap at vertical blanking", fillcolor="#d9ead3"];
+subgraph cluster_pixel { label="74.25 MHz pixel clock domain"; color="#93bd85"; style=rounded; timing [label="vga_controller_720p\n1280 x 720 @ 60 Hz\nPixel coordinates / sync / blanking", fillcolor="#e9f3e5"]; renderer [label="Top-level renderer + panel_font\nGreen digital waveform\nBlue spectrum + status text", fillcolor="#e9f3e5"]; timing -> renderer; }
+hdmi [label="VGA-to-HDMI transmitter\n74.25 MHz pixel + 371.25 MHz serial clock\nTMDS output", fillcolor="#e9f3e5"]; monitor [label="HDMI monitor", fillcolor="#fff2cc"];
+probe -> sync; switches -> controls; reset -> controller [style=dashed, label="also resets acquisition, DSP,\nMIG/bridge and display domains"]; bridge -> mig [dir=both, label="commands / write data / read data"]; reader -> snapshot [label="waveform samples"]; dsp -> snapshot [label="spectrum power -> bar height"]; text -> snapshot [label="ASCII metadata"]; controller -> snapshot [style=dashed, label="publish / ready"]; timing -> snapshot [style=dashed, label="read address / frame boundary"]; snapshot -> renderer [label="visible-bank data"]; renderer -> hdmi [label="RGB / sync / data enable"]; hdmi -> monitor;
+note [shape=note, fillcolor="#fafafa", color="#999999", label="Solid: data path. Dashed: control/status.\nOne digital channel; sample words use bit 0.\nTriggered shots have no pre-trigger samples.\nFFT processes selected frames; LIVE acquisition continues independently.\nClocking: 100 MHz system, 200 MHz MIG reference,\n74.25 / 371.25 MHz video; MIG supplies ui_clk."]; }
+

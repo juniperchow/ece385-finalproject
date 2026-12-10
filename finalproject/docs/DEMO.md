@@ -1,10 +1,10 @@
 # Demo runbook and TA briefing — December 9, 2026
 
-Target: 3–4 minutes. Abo narrates capture/DSP; Juniper operates switches and explains DDR/display. Swap roles in rehearsal so both can explain the full path. The strongest evidence is **different old/new signals recovered after the transmitter stops**, followed by **one byte captured without manually timing freeze**.
+Target: 3–4 minutes Demonstrates feature parity with the project proposal. Abo narrates capture/DSP; Juniper operates switches and explains DDR/display. Swap roles in rehearsal so both can explain the full path. The strongest evidence is **different old/new signals recovered after the transmitter stops**, followed by **one byte captured without manually timing freeze**.
 
 ## Before recording — do this once
 
-- Use the current trigger-enabled bitstream. Build/program before the video, not during it. `make bitstream-board` rebuilds the Vivado 2022.2 project; the generated bitstream is under `build/board/project/urbana_analyzer.runs/impl_1/mb_hdmi_top.bit`.
+- Use the current trigger-enabled bitstream. Build/program before the video, not during it. use built in NOR flash in RealDigital devboard to self program. Generate mcs memory configuration file in Vivado. Program with hardware manager or openFGPAloader. `make bitstream-board` rebuilds the Vivado 2022.2 project; the generated bitstream is under `build/board/project/urbana_analyzer.runs/impl_1/mb_hdmi_top.bit`.
 - Existing connection: external adapter's 3.3 V TTL TX to F14 (Pmod A pin 1), common ground, HDMI monitor. The helper selects the external adapter; the Urbana programming port is not necessarily that adapter. Close other serial terminal programs before opening it.
 - Put SW0–SW12 low, press/release BTN0, confirm LED0 on, LED1 off, LIVE, DROPPED 0. Leave unrelated switches alone.
 - Rehearse ARMF -> TRIG, exactly +1024 SAMPLES, held waveform and rearm on the new hardware image. These trigger behaviors passed simulation; the user has confirmed live/history/manual playback on hardware, but has not yet reported the trigger hardware result.
